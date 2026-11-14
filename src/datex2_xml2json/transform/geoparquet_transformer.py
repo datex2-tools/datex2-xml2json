@@ -63,6 +63,7 @@ fields: list[tuple[str, pa.DataType]] = [
     ('numberOfObstructions', pa.int32()),
     ('forVehiclesWithCharacteristicsOf', pa.string()),  # TODO should be json
     ('validPeriods', pa.string()),  # TODO should be json
+    ('exceptionPeriods', pa.string()),  # TODO should be json
     ('subjectTypeOfWorks', pa.string()),
     ('applicableForTrafficType', pa.string()),
     ('roadworksDurationClassification', pa.string()),

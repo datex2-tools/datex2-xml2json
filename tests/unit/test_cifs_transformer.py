@@ -70,3 +70,44 @@ def test_most_specific_type_and_subtype_is_retained_on_merge(
     retained_sr = actual['incidents'][0]
 
     assert expected_type_subtype_after_merge == [retained_sr['type'], retained_sr.get('subtype')]
+
+
+def test_post_transform_splits_incident_with_differing_schedules() -> None:
+    transformer = CifsTransformer()
+    incidents = {
+        'incidents': [
+            {
+                'id': '1487640-1487641-1487644-3508083',
+                'type': 'ROAD_CLOSED',
+                'starttime': '2026-12-07T07:00:00+01:00',
+                'endtime': '2026-12-18T18:00:00+01:00',
+                'validPeriods': [
+                    {
+                        'startOfPeriod': '2026-12-07T07:00:00+01:00',
+                        'endOfPeriod': '2026-12-11T19:00:00+01:00',
+                        'recurringTimePeriodOfDay': [
+                            {'type': 'TimePeriodByHour', 'startTimeOfPeriod': '07:00:00', 'endTimeOfPeriod': '19:00:00'}
+                        ],
+                    },
+                    {
+                        'startOfPeriod': '2026-12-14T08:00:00+01:00',
+                        'endOfPeriod': '2026-12-18T18:00:00+01:00',
+                        'recurringTimePeriodOfDay': [
+                            {'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '18:00:00'}
+                        ],
+                    },
+                ],
+                'geometry': {'type': 'Point', 'coordinates': [8.110721, 47.606249]},
+            },
+        ]
+    }
+
+    actual = transformer.post_transform(incidents)['incidents']
+
+    assert [(incident['id'], incident['starttime'], incident['endtime']) for incident in actual] == [
+        ('1487640-1487641-1487644-3508083.v01', '2026-12-07T07:00:00+01:00', '2026-12-11T19:00:00+01:00'),
+        ('1487640-1487641-1487644-3508083.v02', '2026-12-14T08:00:00+01:00', '2026-12-18T18:00:00+01:00'),
+    ]
+    assert actual[0]['schedule']['monday'] == '07:00-19:00'
+    assert actual[1]['schedule']['monday'] == '08:00-18:00'
+    assert all('validPeriods' not in incident and 'polyline' in incident for incident in actual)
