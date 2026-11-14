@@ -5,6 +5,7 @@ import re
 from datex2_xml2json.util import JsonDict
 
 from .jsonata_transformer import JsonataTransformer
+from .validity_period_converter import convert_periods
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,9 @@ cifs_expression = """
         "description": properties.roadworksName ? properties.roadworksName : properties.description ?? "-",
         "starttime": properties.overallStartTime,
         "endtime": properties.overallEndTime,
+        /* validPeriods and exceptionPeriods are converted into a CIFS schedule in post_transform */
+        "validPeriods": properties.validPeriods,
+        "exceptionPeriods": properties.exceptionPeriods,
         "direction": "ONE_DIRECTION",
         "street": $trim(properties.roadNumber?($contains(properties.roadName, properties.roadNumber)?
           properties.roadName: properties.roadNumber & " " & properties.roadName): $split(properties.description, "\n")[0] ??
@@ -253,13 +257,39 @@ class CifsTransformer(JsonataTransformer):
 
         return [incident]
 
+    def _split_incident_by_validity(self, incident: JsonDict) -> list[JsonDict]:
+        """
+        Converts validPeriods and exceptionPeriods of incident into a CIFS schedule.
+        As a CIFS schedule can only describe one weekly pattern, an incident whose periods apply different times of
+        day to the same weekday is split into multiple incidents with consecutive validities. Their ids are
+        suffixed by .v01, .v02, ...
+        """
+        validities = convert_periods(
+            incident.get('starttime'),
+            incident.get('endtime'),
+            incident.pop('validPeriods', None),
+            incident.pop('exceptionPeriods', None),
+        )
+        if len(validities) == 1:
+            if 'schedule' in validities[0]:
+                incident['schedule'] = validities[0]['schedule']
+            return [incident]
+
+        split_incidents = []
+        for cnt, validity in enumerate(validities, start=1):
+            split_incident = copy.deepcopy(incident)
+            split_incident.update(validity)
+            split_incident['id'] = f'{incident["id"]}.v{cnt:02d}'
+            split_incidents.append(split_incident)
+        return split_incidents
+
     def _merge_grouped_incidents_and_handle_geometry(self, grouped_incidents: dict[str, list[JsonDict]]) -> list[JsonDict]:
         incidents = []
         for key in grouped_incidents:
             try:
                 incident = self._merge_incident_group(grouped_incidents[key])
-                potentially_exploded_incidents = self._transform_incident_geometry(incident)
-                incidents.extend(potentially_exploded_incidents)
+                for incident_validity in self._split_incident_by_validity(incident):
+                    incidents.extend(self._transform_incident_geometry(incident_validity))
             except Exception:
                 logger.exception('Error while merging for incidents of key %s', key)
 
@@ -272,6 +302,8 @@ class CifsTransformer(JsonataTransformer):
         Currently, a common substring of the situationRecord IDs is used to group these events.
         As this strategy is very brittle, other strategies should be considered, like
         grouping by equivalent geometries/validity periods for situation records of the same situation.
+        Afterwards, validPeriods and exceptionPeriods of each retained incident are converted into CIFS schedules,
+        which may split it into multiple incidents.
         """
         grouped_incidents = self._group_by_common_situation_record_id_substring(
             a_dict['incidents'], self.situation_record_group_prefix_regexp

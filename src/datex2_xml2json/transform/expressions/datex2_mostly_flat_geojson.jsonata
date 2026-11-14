@@ -55,6 +55,7 @@
         "overallStartTime": validity.validityTimeSpecification.overallStartTime,
         "overallEndTime": validity.validityTimeSpecification.overallEndTime,
         "validPeriods": validity.validityTimeSpecification.validPeriod,
+        "exceptionPeriods": validity.validityTimeSpecification.exceptionPeriod,
         "subjectTypeOfWorks": subjects.subjectTypeOfWorks,
         "severity": severity,
         "applicableForTrafficType":applicableForTrafficType[0],

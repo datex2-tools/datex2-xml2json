@@ -1,0 +1,417 @@
+from datex2_xml2json.transform.validity_period_converter import convert, schedule
+
+
+def test_overall_period_only() -> None:
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallStartTime': '2026-02-23T05:00:00.000+01:00',
+            'overallEndTime': '2026-02-28T22:00:00.000+01:00',
+        },
+    }
+
+    expected = {
+        'starttime': '2026-02-23T05:00:00.000+01:00',
+        'endtime': '2026-02-28T22:00:00.000+01:00',
+    }
+
+    actual = convert(validity)
+
+    assert [expected] == actual
+
+
+def test_with_recurringTimePeriodOfDay() -> None:
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallStartTime': '2026-02-23T05:00:00.000+01:00',
+            'overallEndTime': '2026-02-28T22:00:00.000+01:00',
+            'validPeriod': [
+                {
+                    'recurringTimePeriodOfDay': [
+                        {
+                            'type': 'TimePeriodByHour',
+                            'startTimeOfPeriod': '05:00:00.000+01:00',
+                            'endTimeOfPeriod': '22:00:00.000+01:00',
+                        }
+                    ],
+                    'startOfPeriod': '2026-02-23T05:00:00.000+01:00',
+                    'endOfPeriod': '2026-02-28T22:00:00.000+01:00',
+                }
+            ],
+        },
+    }
+
+    expected = {
+        'starttime': '2026-02-23T05:00:00.000+01:00',
+        'endtime': '2026-02-28T22:00:00.000+01:00',
+        'schedule': {
+            'monday': '05:00-22:00',
+            'tuesday': '05:00-22:00',
+            'wednesday': '05:00-22:00',
+            'thursday': '05:00-22:00',
+            'friday': '05:00-22:00',
+            'saturday': '05:00-22:00',
+        },
+    }
+
+    actual = convert(validity)
+
+    assert [expected] == actual
+
+
+def test_overnight_period_is_split_at_midnight() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-02-23T20:00:00.000+01:00',
+            'endOfPeriod': '2026-02-28T05:00:00.000+01:00',
+            'recurringTimePeriodOfDay': [
+                {'type': 'TimePeriodByHour', 'startTimeOfPeriod': '20:00:00.000+01:00', 'endTimeOfPeriod': '05:00:00.000+01:00'}
+            ],
+        }
+    ]
+
+    assert schedule(valid_periods, None) == {
+        'monday': '20:00-23:59',
+        'tuesday': '00:00-05:00,20:00-23:59',
+        'wednesday': '00:00-05:00,20:00-23:59',
+        'thursday': '00:00-05:00,20:00-23:59',
+        'friday': '00:00-05:00,20:00-23:59',
+        'saturday': '00:00-05:00',
+    }
+
+
+def test_applicable_days_restrict_schedule() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-11-09T00:00:00.000+01:00',
+            'endOfPeriod': '2026-11-29T23:59:00.000+01:00',
+            'recurringDayWeekMonthPeriod': [
+                {'comDayWeekMonth': {'applicableDay': ['monday', 'tuesday']}},
+                {'comDayWeekMonth': {'applicableDay': ['friday']}},
+            ],
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '17:00:00'}],
+        }
+    ]
+
+    assert schedule(valid_periods, None) == {'monday': '08:00-17:00', 'tuesday': '08:00-17:00', 'friday': '08:00-17:00'}
+
+
+def test_applicable_days_restrict_schedule_first_and_last_day_differing_hours() -> None:
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallStartTime': '2026-11-09T09:00:00.000+01:00',
+            'overallEndTime': '2026-11-29T16:00:00.000+01:00',
+            'validPeriod': [
+                {
+                    'startOfPeriod': '2026-11-09T09:00:00.000+01:00',
+                    'endOfPeriod': '2026-11-29T16:00:00.000+01:00',
+                    'recurringDayWeekMonthPeriod': [
+                        {'comDayWeekMonth': {'applicableDay': ['monday', 'tuesday']}},
+                        {'comDayWeekMonth': {'applicableDay': ['friday']}},
+                    ],
+                    'recurringTimePeriodOfDay': [
+                        {'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '17:00:00'}
+                    ],
+                }
+            ],
+        },
+    }
+
+    expected = {
+        'starttime': '2026-11-09T09:00:00.000+01:00',
+        'endtime': '2026-11-29T16:00:00.000+01:00',
+        'schedule': {'monday': '08:00-17:00', 'tuesday': '08:00-17:00', 'friday': '08:00-17:00'},
+    }
+
+    assert convert(validity) == [expected]
+
+
+def test_no_schedule_without_recurring_periods() -> None:
+    valid_periods = [{'startOfPeriod': '2026-12-07T20:00:00.000+01:00', 'endOfPeriod': '2026-12-08T00:00:00.000+01:00'}]
+
+    assert schedule(valid_periods, None) is None
+    assert schedule(None, None) is None
+
+
+def test_periods_spanning_daylight_saving_time_change_use_local_time() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-03-27T00:00:00.000+01:00',
+            'endOfPeriod': '2026-03-29T23:59:00.000+02:00',
+            'recurringDayWeekMonthPeriod': [{'comDayWeekMonth': {'applicableDay': ['friday', 'saturday', 'sunday']}}],
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '20:00:00', 'endTimeOfPeriod': '23:59:59'}],
+        }
+    ]
+
+    assert schedule(valid_periods, None) == {'friday': '20:00-23:59', 'saturday': '20:00-23:59', 'sunday': '20:00-23:59'}
+
+
+def test_multiple_valid_periods_with_simple_periods() -> None:
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallEndTime': '2026-12-11T05:00:00.000+01:00',
+            'overallStartTime': '2026-12-07T20:00:00.000+01:00',
+            'validPeriod': [
+                {'endOfPeriod': '2026-12-08T00:00:00.000+01:00', 'startOfPeriod': '2026-12-07T20:00:00.000+01:00'},
+                {'endOfPeriod': '2026-12-08T05:00:00.000+01:00', 'startOfPeriod': '2026-12-08T00:00:00.000+01:00'},
+                {'endOfPeriod': '2026-12-09T00:00:00.000+01:00', 'startOfPeriod': '2026-12-08T20:00:00.000+01:00'},
+                {'endOfPeriod': '2026-12-09T05:00:00.000+01:00', 'startOfPeriod': '2026-12-09T00:00:00.000+01:00'},
+                {'endOfPeriod': '2026-12-10T00:00:00.000+01:00', 'startOfPeriod': '2026-12-09T20:00:00.000+01:00'},
+                {'endOfPeriod': '2026-12-10T05:00:00.000+01:00', 'startOfPeriod': '2026-12-10T00:00:00.000+01:00'},
+                {'endOfPeriod': '2026-12-11T00:00:00.000+01:00', 'startOfPeriod': '2026-12-10T20:00:00.000+01:00'},
+                {'endOfPeriod': '2026-12-11T05:00:00.000+01:00', 'startOfPeriod': '2026-12-11T00:00:00.000+01:00'},
+            ],
+        },
+    }
+
+    expected = {
+        'starttime': '2026-12-07T20:00:00.000+01:00',
+        'endtime': '2026-12-11T05:00:00.000+01:00',
+        'schedule': {
+            'monday': '20:00-23:59',
+            'tuesday': '00:00-05:00,20:00-23:59',
+            'wednesday': '00:00-05:00,20:00-23:59',
+            'thursday': '00:00-05:00,20:00-23:59',
+            'friday': '00:00-05:00',
+        },
+    }
+
+    assert convert(validity) == [expected]
+
+
+def test_multiple_valid_periods_with_recurringDayWeekMonthPeriod() -> None:
+
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallEndTime': '2026-12-13T00:00:00+01:00',
+            'overallStartTime': '2026-11-11T00:00:00+01:00',
+            'validPeriod': [
+                {
+                    'endOfPeriod': '2026-12-13T00:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [
+                        {
+                            'comDayWeekMonth': {
+                                'applicableDay': ['wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'monday', 'tuesday']
+                            }
+                        }
+                    ],
+                    'recurringTimePeriodOfDay': [
+                        {'type': 'TimePeriodByHour', 'endTimeOfPeriod': '00:00:00', 'startTimeOfPeriod': '19:00:00'}
+                    ],
+                    'startOfPeriod': '2026-11-11T19:00:00+01:00',
+                },
+                {
+                    'endOfPeriod': '2026-12-12T06:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [
+                        {
+                            'comDayWeekMonth': {
+                                'applicableDay': ['wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'monday', 'tuesday']
+                            }
+                        }
+                    ],
+                    'recurringTimePeriodOfDay': [
+                        {'type': 'TimePeriodByHour', 'endTimeOfPeriod': '06:00:00', 'startTimeOfPeriod': '00:00:00'}
+                    ],
+                    'startOfPeriod': '2026-11-11T00:00:00+01:00',
+                },
+            ],
+        },
+    }
+
+    expected = {
+        'starttime': '2026-11-11T00:00:00+01:00',
+        'endtime': '2026-12-13T00:00:00+01:00',
+        'schedule': {
+            'everyday': '00:00-06:00,19:00-23:59',
+        },
+    }
+    assert convert(validity) == [expected]
+
+
+def test_multiple_valid_periods_with_different_recurringDayWeekMonthPeriod() -> None:
+
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallStartTime': '2026-10-19T07:00:00+02:00',
+            'overallEndTime': '2026-11-20T18:00:00+01:00',
+            'validPeriod': [
+                {
+                    'startOfPeriod': '2026-10-19T07:00:00+02:00',
+                    'endOfPeriod': '2026-10-23T19:00:00+02:00',
+                    'recurringDayWeekMonthPeriod': [
+                        {'comDayWeekMonth': {'applicableDay': ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']}}
+                    ],
+                    'recurringTimePeriodOfDay': [
+                        {'type': 'TimePeriodByHour', 'endTimeOfPeriod': '19:00:00', 'startTimeOfPeriod': '07:00:00'}
+                    ],
+                },
+                {
+                    'startOfPeriod': '2026-11-09T08:00:00+01:00',
+                    'endOfPeriod': '2026-11-20T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [
+                        {'comDayWeekMonth': {'applicableDay': ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']}}
+                    ],
+                    'recurringTimePeriodOfDay': [
+                        {'type': 'TimePeriodByHour', 'endTimeOfPeriod': '18:00:00', 'startTimeOfPeriod': '08:00:00'}
+                    ],
+                },
+                {
+                    'startOfPeriod': '2026-10-26T07:00:00+01:00',
+                    'endOfPeriod': '2026-10-26T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                },
+                {
+                    'startOfPeriod': '2026-10-27T07:00:00+01:00',
+                    'endOfPeriod': '2026-10-27T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                },
+                {
+                    'startOfPeriod': '2026-10-28T07:00:00+01:00',
+                    'endOfPeriod': '2026-10-28T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                },
+                {
+                    'endOfPeriod': '2026-10-29T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                    'startOfPeriod': '2026-10-29T07:00:00+01:00',
+                },
+                {
+                    'endOfPeriod': '2026-10-30T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                    'startOfPeriod': '2026-10-30T07:00:00+01:00',
+                },
+                {
+                    'endOfPeriod': '2026-11-02T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                    'startOfPeriod': '2026-11-02T07:00:00+01:00',
+                },
+                {
+                    'endOfPeriod': '2026-11-03T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                    'startOfPeriod': '2026-11-03T07:00:00+01:00',
+                },
+                {
+                    'endOfPeriod': '2026-11-04T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                    'startOfPeriod': '2026-11-04T07:00:00+01:00',
+                },
+                {
+                    'endOfPeriod': '2026-11-05T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                    'startOfPeriod': '2026-11-05T07:00:00+01:00',
+                },
+                {
+                    'endOfPeriod': '2026-11-06T18:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [],
+                    'startOfPeriod': '2026-11-06T07:00:00+01:00',
+                },
+            ],
+        },
+    }
+
+    expected = [
+        {
+            'starttime': '2026-10-19T07:00:00+02:00',
+            'endtime': '2026-10-23T19:00:00+02:00',
+            'schedule': {
+                'monday': '07:00-19:00',
+                'tuesday': '07:00-19:00',
+                'wednesday': '07:00-19:00',
+                'thursday': '07:00-19:00',
+                'friday': '07:00-19:00',
+            },
+        },
+        {
+            'starttime': '2026-10-26T07:00:00+01:00',
+            'endtime': '2026-11-06T18:00:00+01:00',
+            'schedule': {
+                'monday': '07:00-18:00',
+                'tuesday': '07:00-18:00',
+                'wednesday': '07:00-18:00',
+                'thursday': '07:00-18:00',
+                'friday': '07:00-18:00',
+            },
+        },
+        {
+            'starttime': '2026-11-09T08:00:00+01:00',
+            'endtime': '2026-11-20T18:00:00+01:00',
+            'schedule': {
+                'monday': '08:00-18:00',
+                'tuesday': '08:00-18:00',
+                'wednesday': '08:00-18:00',
+                'thursday': '08:00-18:00',
+                'friday': '08:00-18:00',
+            },
+        },
+    ]
+
+    assert convert(validity) == expected
+
+
+def test_exception_period_on_active_weekday_splits_validity() -> None:
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallStartTime': '2026-12-07T08:00:00+01:00',
+            'overallEndTime': '2026-12-18T17:00:00+01:00',
+            'validPeriod': [
+                {
+                    'startOfPeriod': '2026-12-07T08:00:00+01:00',
+                    'endOfPeriod': '2026-12-18T17:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [
+                        {'comDayWeekMonth': {'applicableDay': ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']}}
+                    ],
+                    'recurringTimePeriodOfDay': [
+                        {'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '17:00:00'}
+                    ],
+                }
+            ],
+            'exceptionPeriod': [{'startOfPeriod': '2026-12-09T00:00:00+01:00', 'endOfPeriod': '2026-12-10T00:00:00+01:00'}],
+        },
+    }
+
+    # The exception day falls into the first week, where wednesday is not yet part of the weekly pattern.
+    # So the first validity continues without wednesday until the next wednesday, which starts a new one.
+    assert convert(validity) == [
+        {
+            'starttime': '2026-12-07T08:00:00+01:00',
+            'endtime': '2026-12-15T17:00:00+01:00',
+            'schedule': {'monday': '08:00-17:00', 'tuesday': '08:00-17:00', 'thursday': '08:00-17:00', 'friday': '08:00-17:00'},
+        },
+        {
+            'starttime': '2026-12-16T08:00:00+01:00',
+            'endtime': '2026-12-18T17:00:00+01:00',
+            'schedule': {'wednesday': '08:00-17:00', 'thursday': '08:00-17:00', 'friday': '08:00-17:00'},
+        },
+    ]
+
+
+def test_recurring_exception_period_removes_weekday() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-07T00:00:00+01:00',
+            'endOfPeriod': '2026-12-20T00:00:00+01:00',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '06:00:00', 'endTimeOfPeriod': '20:00:00'}],
+        }
+    ]
+    exception_periods = [
+        {
+            'startOfPeriod': '2026-12-07T00:00:00+01:00',
+            'endOfPeriod': '2026-12-20T00:00:00+01:00',
+            'recurringDayWeekMonthPeriod': [{'comDayWeekMonth': {'applicableDay': ['sunday']}}],
+        }
+    ]
+
+    assert schedule(valid_periods, exception_periods) == {
+        'monday': '06:00-20:00',
+        'tuesday': '06:00-20:00',
+        'wednesday': '06:00-20:00',
+        'thursday': '06:00-20:00',
+        'friday': '06:00-20:00',
+        'saturday': '06:00-20:00',
+    }
