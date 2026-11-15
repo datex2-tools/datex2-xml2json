@@ -1,5 +1,14 @@
 {
   "$schema": "urn:json-schema:2020-12",
+  "title": "WAZE CIFS JSON Schema (inofficial)",
+  "description": "This JSON schema is an adaptation of https://www.gstatic.com/road-incidents/cifsv2.xsd. This version is intended to reflect XSD version 2023-11-07 by Ido Lackrif. In contrast to the official schema, we allow additionalProperties for source to provide source dataset information. Schedule time ranges regexp is more strict, but explicitly allows 24:00 as endtime (the original schema does not state explicitly, if this is allowed).",
+  "$defs": {
+    "timeRanges": {
+      "type": "string",
+      "description": "Comma separated time ranges H:MM-H:MM or HH:MM-HH:MM; hours 0-23, minutes 00-59, 24:00 allowed as end time only.",
+      "pattern": "^(?:[01]?[0-9]|2[0-3]):[0-5][0-9]-(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|24:00)(?:,(?:[01]?[0-9]|2[0-3]):[0-5][0-9]-(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|24:00))*$"
+    }
+  },
   "type": "object",
   "properties": {
     "incidents": {
@@ -14,7 +23,8 @@
           },
           "parent_event": {
             "type": "string",
-            "description": "For events with multiple closures such as marathons or festivals, you can associate the incident to an event object."
+            "description": "For events with multiple closures such as marathons or festivals, you can associate the incident to an event object.",
+            "minLength": 3
           },
           "creationtime": {
             "type": "string",
@@ -46,6 +56,7 @@
                 "minLength": 1
               }
             },
+            "additionalProperties": true,
             "required": [
               "reference"
             ]
@@ -114,10 +125,10 @@
             "description": "Specifies the name of the street on which the incident is occurring.",
             "minLength": 2
           },
-
           "polyline": {
             "type": "string",
-            "description": "Specifies the WGS84 latitude/longitude coordinates that describe the location of the incident. The decimal value should have at least 6 digits (to ensure accuracy of 0.11m or better). For any incident, you must submit at least two coordinates."
+            "description": "Specifies the WGS84 latitude/longitude coordinates that describe the location of the incident. The decimal value should have at least 6 digits (to ensure accuracy of 0.11m or better). For any incident, you must submit at least two coordinates.",
+            "minLength": 1
           },
           "direction": {
             "description": "Specifies whether the disruption or closure affects one or both sides of the road.",
@@ -125,6 +136,63 @@
               "ONE_DIRECTION",
               "BOTH_DIRECTIONS"
             ]
+          },
+          "lane_impact": {
+            "type": "object",
+            "description": "Specifies partial data of closed lanes, if you have all lanes information please use 'lanes' instead. Note: Supply this only if the incident doesn't entail a full road closure!",
+            "properties": {
+              "total_closed_lanes": {
+                "description": "Specifies the number of closed lanes.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 99
+              },
+              "roadside": {
+                "description": "Specifies the side of the road where the lanes are closed.",
+                "enum": [
+                  "LEFT",
+                  "MIDDLE",
+                  "RIGHT"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": ["total_closed_lanes","roadside"]
+          },
+          "lanes": {
+            "type": "array",
+            "description": "Specifies full data of closed lanes, if you have only partial information please use 'lane_impact' instead. Note: Supply this only if the incident doesn't entail a full road closure!",
+            "items": {
+              "type": "object",
+              "description": "Represents a single lane.",
+              "minItems": 1,
+              "properties": {
+                "order": {
+                  "description": "Represents the lane order, starting from left.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99
+                },
+                "type": {
+                  "description": "Represents the lane type, traffic lane should be reported as 'LANE'.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "status": {
+                  "description": "Represents the lane status, either open or closed.",
+                  "enum": [
+                    "OPEN_LANE",
+                    "OPEN",
+                    "OPENED",
+                    "CLOSED_LANE",
+                    "CLOSE",
+                    "CLOSED"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": ["order","type","status"]
+            }
           },
           "starttime": {
             "type": "string",
@@ -135,9 +203,24 @@
             "type": "string",
             "description": "Specifies the end datetime for the period of disruption.",
             "format": "date-time"
+          },
+          "schedule": {
+            "type": "object",
+            "description": "The schedule encapsulates all start and end times for an recurring incident.",
+            "properties": {
+              "everyday": { "$ref": "#/$defs/timeRanges" },
+              "monday": { "$ref": "#/$defs/timeRanges" },
+              "tuesday": { "$ref": "#/$defs/timeRanges" },
+              "wednesday": { "$ref": "#/$defs/timeRanges" },
+              "thursday": { "$ref": "#/$defs/timeRanges" },
+              "friday": { "$ref": "#/$defs/timeRanges" },
+              "saturday": { "$ref": "#/$defs/timeRanges" },
+              "sunday": { "$ref": "#/$defs/timeRanges" }
+            },
+            "additionalProperties": false
           }
         },
-        "additionalProperties": true,
+        "additionalProperties": false,
         "required": [
           "id",
           "description",
@@ -154,7 +237,7 @@
       "format": "date-time"
     }
   },
-  "additionalProperties": true,
+  "additionalProperties": false,
   "required": [
     "incidents"
   ]
