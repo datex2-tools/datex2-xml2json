@@ -338,8 +338,6 @@ class TransformationRuleFactory:
             'carParkIdentity': [],
         }
 
-        geojson_drops: dict[str, list[str]] = {'situationExtension': []}
-
         # keys_to_pull_up convert { ..., '<value>': { <nested properties> } } in { ..., <nested properties>}
         keys_to_pull_up: dict[str, list[str] | None] = {
             'linearExtension': None,
@@ -357,7 +355,7 @@ class TransformationRuleFactory:
         return TransformationRules(
             renamings,
             value_transforms,
-            keys_to_drop | geojson_drops,
+            keys_to_drop,
             {},
             keys_to_pull_up,
         )
