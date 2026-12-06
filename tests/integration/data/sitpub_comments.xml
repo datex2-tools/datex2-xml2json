@@ -49,6 +49,30 @@
               </comment>
               <commentType>locationDescriptor</commentType>
             </generalPublicComment>
+            <generalPublicComment>
+              <comment>
+                <values>
+                  <value lang="DE">Umleitungsstrecke 1</value>
+                </values>
+              </comment>
+              <commentExtension>
+                <commentExtended>
+                  <commentType2>routeRecommendation</commentType2>
+                </commentExtended>
+              </commentExtension>
+            </generalPublicComment>
+            <generalPublicComment>
+              <comment>
+                <values>
+                  <value lang="DE">Umleitungsstrecke 2</value>
+                </values>
+              </comment>
+              <commentExtension>
+                <commentExtended>
+                  <commentType2>routeRecommendation</commentType2>
+                </commentExtended>
+              </commentExtension>
+            </generalPublicComment>
             <groupOfLocations xsi:type="Linear">
             </groupOfLocations>
             <roadMaintenanceType>roadworks</roadMaintenanceType>

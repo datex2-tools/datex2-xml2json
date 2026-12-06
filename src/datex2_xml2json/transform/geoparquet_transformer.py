@@ -41,7 +41,7 @@ fields: list[tuple[str, pa.DataType]] = [
     ('roadworksType', pa.string()),
     ('roadworksName', pa.string()),
     ('heavyDutyTransportRestriction', pa.string()),
-    ('routeRecommendation', pa.string()),
+    ('routeRecommendations', pa.list_(pa.string())),
     ('applicableForTrafficDirection', pa.string()),
     ('placesAtWhichApplicable', pa.string()),
     ('cause', pa.string()),

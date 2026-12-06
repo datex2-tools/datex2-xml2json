@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "publicationTime": "2026-03-24T19:30:55Z",
+        "publicationCreator": "VIZ.NRW",
+        "situationId": "TIC-WZEX/22/DE-MDM-Landesbetrieb Mobilit\u00e4t Rheinland-Pfalz/LBMTR_722IV51-21/06/006-K48-K42 Rive_BAUSITUATION_G_01471115",
+        "confidentiality": "noRestriction",
+        "informationStatus": "real",
+        "id": "TIC-WZEX/22/DE-MDM-Landesbetrieb Mobilit\u00e4t Rheinland-Pfalz/LBMTR_722IV51-21/06/006-K48-K42 Rive_BAUSITUATION_G_01471115.0",
+        "version": "1771927573",
+        "situationRecordCreationTime": "2024-01-10T10:01:36Z",
+        "situationRecordVersionTime": "2024-01-10T10:01:36Z",
+        "probabilityOfOccurrence": "certain",
+        "description": "Kreis Trier-Saarburg und Kreis Bernkastel-Wittlich, K48 zwischen Abzweig nach Kl\u00fcsserath und Rivenich Baustelle, Richtungsfahrbahn gesperrt, bis 16.06.2026 00:59 Uhr Grund: Hangrutsch",
+        "routeRecommendations": [
+          "Umleitungsstrecke 1",
+          "Umleitungsstrecke 2"
+        ],
+        "type": "MaintenanceWorks",
+        "validityStatus": "definedByValidityTimeSpec",
+        "overallStartTime": "2021-06-15T04:00:00Z",
+        "situationRecordSubtype": "roadworks"
+      }
+    }
+  ]
+}

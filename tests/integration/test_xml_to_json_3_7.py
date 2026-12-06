@@ -79,6 +79,10 @@ def test_sitpub_comments_to_json3_7() -> None:
     transform_to_3_7_validate('sitpub_comments', False)
 
 
+def test_sitpub_comments_to_flat_geojson() -> None:
+    transform_to_flat_geojson('sitpub_comments', False)
+
+
 def test_sitpub_linearExtension_to_json3_7() -> None:
     transform_to_3_7_validate('sitpub_linearExtension', False)
 
