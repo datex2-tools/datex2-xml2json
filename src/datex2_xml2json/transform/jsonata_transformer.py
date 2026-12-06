@@ -36,7 +36,7 @@ mostly_flat_geojson_expression = """
         "roadworksType": generalPublicComment[commentExtension.commentExtended.commentType2="roadworksType"].comment.values[lang="de"].value,
         "roadworksName": generalPublicComment[commentExtension.commentExtended.commentType2="roadworksName"].comment.values[lang="de"].value,
         "heavyDutyTransportRestriction": generalPublicComment[commentExtension.commentExtended.commentType2="heavyDutyTransportRestriction"].comment.values[lang="de"].value,
-        "routeRecommendation": generalPublicComment[commentExtension.commentExtended.commentType2="routeRecommendation"][0].comment.values[lang="de"].value,
+        "routeRecommendations": generalPublicComment[commentExtension.commentExtended.commentType2="routeRecommendation"][].comment.values[lang="de"].value,
         "type": type,
         "complianceOption": complianceOption,
         "applicableForTrafficDirection":applicableForTrafficDirection[0],
