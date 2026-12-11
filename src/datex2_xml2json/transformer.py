@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .json_validator import JsonValidator
 from .transform import (
+    Cifs2GeoJSONTransformer,
     CifsTransformer,
     EndedSituationRecordFilter,
     GeoJSONGeometryTransformer,
@@ -32,6 +33,7 @@ class OutputFormat(StrEnum):
     RAW = 'raw'
     CIFS = 'cifs'
     GEOJSON = 'geojson'
+    CIFS_GEOJSON = 'cifs_geojson'
     DATEX2_3_7_JSON = 'datex2_3_7_json'
     DATEX2_3_7_JSON_LITE = 'datex2_3_7_json_lite'
     GEOPARQUET = 'geoparquet'
@@ -40,6 +42,7 @@ class OutputFormat(StrEnum):
 FILE_SUFFIXES_PER_FORMAT = {
     OutputFormat.RAW: '.raw.json',
     OutputFormat.CIFS: '.cifs.json',
+    OutputFormat.CIFS_GEOJSON: '.cifs.geojson',
     OutputFormat.GEOJSON: '.geojson',
     OutputFormat.DATEX2_3_7_JSON: '.json',
     OutputFormat.DATEX2_3_7_JSON_LITE: '.lite.json',
@@ -81,6 +84,8 @@ def build_transformer(
             return build_transformer(input_format, OutputFormat.DATEX2_3_7_JSON_LITE).add_transformer(jsonataTransform)
         elif output_format == OutputFormat.CIFS:
             return build_transformer(input_format, OutputFormat.GEOJSON).add_transformer(CifsTransformer(filter_ended_before))
+        elif output_format == OutputFormat.CIFS_GEOJSON:
+            return build_transformer(input_format, OutputFormat.CIFS, filter_ended_before).add_transformer(Cifs2GeoJSONTransformer())
         elif output_format == OutputFormat.RAW:
             return TransformerPipeline([])
         else:
@@ -143,6 +148,9 @@ def generate_all(stem: str, json_input: JsonDict, outDir: str, validate: bool, f
     write(stem, geojson_output, OutputFormat.GEOJSON, outDir)
     write(stem, geojson_output, OutputFormat.GEOPARQUET, outDir)
     cifs_output = CifsTransformer(filter_ended_before).transform(geojson_output)
+    cifs_geojson_output = Cifs2GeoJSONTransformer().transform(cifs_output)
+    write(stem, cifs_geojson_output, OutputFormat.CIFS_GEOJSON, outDir, False)
+    # Written last, as validation exits after writing
     write(stem, cifs_output, OutputFormat.CIFS, outDir, validate)
 
 
