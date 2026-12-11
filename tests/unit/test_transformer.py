@@ -69,3 +69,11 @@ def test_ended_situation_records_are_filtered(tmp_path: Path, filter_ended_befor
 
     assert ('situationRecord' in (tmp_path / 'sitpub_pointCoordinate.lite.json').read_text()) == retained
     assert 'situationRecord' in (tmp_path / 'sitpub_pointCoordinate.raw.json').read_text()
+
+
+def test_cifs_geojson_is_written_when_validating_all_formats(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        transform(XML_FIXTURE, str(tmp_path), InputFormat.DATEX2_2_2_XML, None, True, None, None)
+
+    assert (tmp_path / 'sitpub_pointCoordinate.cifs.geojson').exists()
+    assert (tmp_path / 'sitpub_pointCoordinate.cifs.json').exists()

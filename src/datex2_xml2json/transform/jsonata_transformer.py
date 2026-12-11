@@ -17,8 +17,8 @@ def expression_file_path(expression_name: str) -> Iterator[Path]:
     """
     Yields a filesystem path to expression_name file.
 
-    The path is only valid inside the with block. If the package is imported from a zip file, the whole
-    expressions directory is extracted temporarily, as schemas reference sibling files via relative paths.
+    The path is only valid inside the with block. If the package is imported from a zip file, the
+    expressions directory is extracted temporarily.
     """
     with as_file(files('datex2_xml2json').joinpath('transform/expressions')) as expression_dir:
         yield expression_dir / Path(expression_name).with_suffix('.jsonata')
