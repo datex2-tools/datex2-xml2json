@@ -23,6 +23,9 @@ cifs_expression = """
         "id": properties.id,
         "creationtime": properties.situationRecordCreationTime,
         "updatetime": properties.situationRecordVersionTime,
+        "source": properties.sourceIdentification? {
+            "reference": properties.sourceIdentification
+        },
         "description": properties.roadworksName ? properties.roadworksName : properties.description ?? "-",
         "starttime": properties.overallStartTime,
         "endtime": properties.overallEndTime,
