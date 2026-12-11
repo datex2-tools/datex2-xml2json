@@ -1,11 +1,12 @@
 import copy
 import logging
 import re
+from datetime import date, datetime
 
 from datex2_xml2json.util import JsonDict
 
 from .jsonata_transformer import JsonataTransformer
-from .validity_period_converter import convert_periods
+from .validity_period_converter import LOCAL_TIMEZONE, convert_periods, has_ended_before
 
 logger = logging.getLogger(__name__)
 
@@ -155,8 +156,14 @@ class CifsTransformer(JsonataTransformer):
     # 2. Any string/char prefix followed by dot + number
     situation_record_group_prefix_regexp = r'^(\d+-\d\d\d\dV\d+)$|^(\d+-\d+-\d+-\d+-gegen).*|^(\d+-\d+-\d+-\d+).*|^(.*)\.\d+$'
 
-    def __init__(self) -> None:
+    def __init__(self, ended_before: date | None = None) -> None:
+        """
+        ended_before: incidents ending before this date (in LOCAL_TIMEZONE) are omitted. Defaults to the
+        current date at transformation time.
+        """
+
         super().__init__(cifs_expression)
+        self.ended_before = ended_before
 
     def _group_by_common_situation_record_id_substring(self, incidents: list[JsonDict], pattern: str) -> dict[str, list[JsonDict]]:
         grouped_incidents: dict[str, list[JsonDict]] = {}
@@ -303,10 +310,16 @@ class CifsTransformer(JsonataTransformer):
         As this strategy is very brittle, other strategies should be considered, like
         grouping by equivalent geometries/validity periods for situation records of the same situation.
         Afterwards, validPeriods and exceptionPeriods of each retained incident are converted into CIFS schedules,
-        which may split it into multiple incidents.
+        which may split it into multiple incidents. Incidents which ended before ended_before are omitted.
         """
         grouped_incidents = self._group_by_common_situation_record_id_substring(
             a_dict['incidents'], self.situation_record_group_prefix_regexp
         )
-        a_dict['incidents'] = self._merge_grouped_incidents_and_handle_geometry(grouped_incidents)
+        incidents = self._merge_grouped_incidents_and_handle_geometry(grouped_incidents)
+
+        ended_before = self.ended_before or datetime.now(tz=LOCAL_TIMEZONE).date()
+        a_dict['incidents'] = [incident for incident in incidents if not has_ended_before(incident.get('endtime'), ended_before)]
+        omitted = len(incidents) - len(a_dict['incidents'])
+        if omitted:
+            logger.info('Omitted %d incidents which ended before %s', omitted, ended_before)
         return a_dict

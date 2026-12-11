@@ -12,3 +12,4 @@ from .geojson_geometry_transformer import (
 from .geoparquet_transformer import GeoparquetRenderer as GeoparquetRenderer
 from .cifs_transformer import CifsTransformer as CifsTransformer
 from .source_setter import SourceSetter as SourceSetter
+from .ended_situation_record_filter import EndedSituationRecordFilter as EndedSituationRecordFilter
