@@ -292,6 +292,16 @@ def convert_periods(
     return converted
 
 
+def has_ended_before(endtime: str | None, day: date) -> bool:
+    """Returns True if endtime is before the start of day in LOCAL_TIMEZONE (an endtime without offset is
+    interpreted as local time). Returns False if there is no endtime."""
+    if not endtime:
+        return False
+    end = datetime.fromisoformat(endtime)
+    start_of_day = datetime.combine(day, time(), tzinfo=LOCAL_TIMEZONE if end.tzinfo else None)
+    return end < start_of_day
+
+
 def convert(validity: JsonDict) -> list[JsonDict]:
     validity_time_specification: JsonDict = validity.get('validityTimeSpecification', {})
     return convert_periods(

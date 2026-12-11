@@ -1,12 +1,14 @@
 import json
 import logging
 from argparse import ArgumentParser
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 
 from .json_validator import JsonValidator
 from .transform import (
     CifsTransformer,
+    EndedSituationRecordFilter,
     GeoJSONGeometryTransformer,
     GeoparquetRenderer,
     JsonataTransformer,
@@ -55,7 +57,9 @@ OUTPUT_SCHEMAS = {
 }
 
 
-def build_transformer(input_format: InputFormat, output_format: OutputFormat) -> TransformerPipeline:
+def build_transformer(
+    input_format: InputFormat, output_format: OutputFormat, filter_ended_before: date | None = None
+) -> TransformerPipeline:
     if input_format == InputFormat.DATEX2_2_2_XML:
         if output_format == OutputFormat.DATEX2_3_7_JSON:
             return TransformerPipeline(
@@ -76,7 +80,7 @@ def build_transformer(input_format: InputFormat, output_format: OutputFormat) ->
             jsonataTransform = JsonataTransformer.from_expression('datex2_mostly_flat_geojson')
             return build_transformer(input_format, OutputFormat.DATEX2_3_7_JSON_LITE).add_transformer(jsonataTransform)
         elif output_format == OutputFormat.CIFS:
-            return build_transformer(input_format, OutputFormat.GEOJSON).add_transformer(CifsTransformer())
+            return build_transformer(input_format, OutputFormat.GEOJSON).add_transformer(CifsTransformer(filter_ended_before))
         elif output_format == OutputFormat.RAW:
             return TransformerPipeline([])
         else:
@@ -101,6 +105,7 @@ def check_options(
     validate: bool,
     sourceIdentification: str | None,
     publicationIdentifier: str | None,
+    filter_ended_before: date | None = None,
 ) -> None:
     if validate and output_format is not None and output_format not in OUTPUT_SCHEMAS:
         raise UnsupportedOptionsError(f'Validation is not supported for format {output_format}')
@@ -110,6 +115,8 @@ def check_options(
             raise UnsupportedOptionsError(f'Input format {input_format} only supports output formats datex2_3_7_json and raw')
         if sourceIdentification or publicationIdentifier:
             raise UnsupportedOptionsError(f'Setting source or publication identifiers is not supported for input format {input_format}')
+        if filter_ended_before:
+            raise UnsupportedOptionsError(f'Filtering ended situation records is not supported for input format {input_format}')
 
 
 def write(stem: str, json_result: JsonDict, output_format: OutputFormat, outDir: str, validate: bool = False) -> None:
@@ -128,14 +135,14 @@ def write(stem: str, json_result: JsonDict, output_format: OutputFormat, outDir:
         GeoparquetRenderer().render(outfile_name, json_result)
 
 
-def generate_all(stem: str, json_input: JsonDict, outDir: str, validate: bool) -> None:
+def generate_all(stem: str, json_input: JsonDict, outDir: str, validate: bool, filter_ended_before: date | None = None) -> None:
     jsonLiteTransformer = build_transformer(InputFormat.DATEX2_2_2_XML, OutputFormat.DATEX2_3_7_JSON_LITE)
     jsonLite_output = jsonLiteTransformer.transform(json_input)
     write(stem, jsonLite_output, OutputFormat.DATEX2_3_7_JSON_LITE, outDir)
     geojson_output = JsonataTransformer.from_expression('datex2_mostly_flat_geojson').transform(jsonLite_output)
     write(stem, geojson_output, OutputFormat.GEOJSON, outDir)
     write(stem, geojson_output, OutputFormat.GEOPARQUET, outDir)
-    cifs_output = CifsTransformer().transform(geojson_output)
+    cifs_output = CifsTransformer(filter_ended_before).transform(geojson_output)
     write(stem, cifs_output, OutputFormat.CIFS, outDir, validate)
 
 
@@ -147,8 +154,9 @@ def transform(
     validate: bool,
     sourceIdentification: str | None,
     publicationIdentifier: str | None,
+    filter_ended_before: date | None = None,
 ) -> None:
-    check_options(input_format, output_format, validate, sourceIdentification, publicationIdentifier)
+    check_options(input_format, output_format, validate, sourceIdentification, publicationIdentifier, filter_ended_before)
 
     stem = Path(filename).stem
     with schema_path(DEFAULT_SCHEMAS[input_format]) as schema:
@@ -163,11 +171,14 @@ def transform(
     if sourceIdentification or publicationIdentifier:
         SourceSetter(publicationIdentifier, sourceIdentification).transform(json_input)
 
+    if filter_ended_before:
+        EndedSituationRecordFilter(filter_ended_before).transform(json_input)
+
     if output_format is None:
-        generate_all(stem, json_input, outDir, validate)
+        generate_all(stem, json_input, outDir, validate, filter_ended_before)
     else:
         json_output_format = OutputFormat.GEOJSON if output_format == OutputFormat.GEOPARQUET else output_format
-        transformer = build_transformer(input_format, json_output_format)
+        transformer = build_transformer(input_format, json_output_format, filter_ended_before)
         result = transformer.transform(json_input)
 
         write(stem, result, output_format, outDir, validate)
@@ -219,6 +230,15 @@ if __name__ == '__main__':
         default=None,
     )
 
+    parser.add_argument(
+        '-e',
+        '--filter_ended_before',
+        help='omit situation records and CIFS incidents which ended before this date (YYYY-MM-DD). '
+        'Without it, CIFS incidents which ended before today are omitted',
+        type=date.fromisoformat,
+        default=None,
+    )
+
     args = parser.parse_args()
 
     try:
@@ -230,6 +250,7 @@ if __name__ == '__main__':
             args.validate,
             args.sourceIdentification,
             args.publicationIdentifier,
+            args.filter_ended_before,
         )
     except UnsupportedOptionsError as e:
         logger.error('%s', e)
