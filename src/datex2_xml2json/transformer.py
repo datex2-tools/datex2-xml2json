@@ -73,7 +73,8 @@ def build_transformer(input_format: InputFormat, output_format: OutputFormat) ->
                 ]
             )
         elif output_format == OutputFormat.GEOJSON:
-            return build_transformer(input_format, OutputFormat.DATEX2_3_7_JSON_LITE).add_transformer(JsonataTransformer())
+            jsonataTransform = JsonataTransformer.from_expression('datex2_mostly_flat_geojson')
+            return build_transformer(input_format, OutputFormat.DATEX2_3_7_JSON_LITE).add_transformer(jsonataTransform)
         elif output_format == OutputFormat.CIFS:
             return build_transformer(input_format, OutputFormat.GEOJSON).add_transformer(CifsTransformer())
         elif output_format == OutputFormat.RAW:
@@ -131,7 +132,7 @@ def generate_all(stem: str, json_input: JsonDict, outDir: str, validate: bool) -
     jsonLiteTransformer = build_transformer(InputFormat.DATEX2_2_2_XML, OutputFormat.DATEX2_3_7_JSON_LITE)
     jsonLite_output = jsonLiteTransformer.transform(json_input)
     write(stem, jsonLite_output, OutputFormat.DATEX2_3_7_JSON_LITE, outDir)
-    geojson_output = JsonataTransformer().transform(jsonLite_output)
+    geojson_output = JsonataTransformer.from_expression('datex2_mostly_flat_geojson').transform(jsonLite_output)
     write(stem, geojson_output, OutputFormat.GEOJSON, outDir)
     write(stem, geojson_output, OutputFormat.GEOPARQUET, outDir)
     cifs_output = CifsTransformer().transform(geojson_output)

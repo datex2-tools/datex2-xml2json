@@ -68,7 +68,7 @@ def transform_to_flat_geojson(inputfile: str, overwrite: bool) -> None:
             RulesTransformer(TransformationRuleFactory().xmlv2_to_json()),
             RoadsRegioTransformer('payload/situation/situationRecord'),
             GeoJSONGeometryTransformer('payload/situation/situationRecord'),
-            JsonataTransformer(),
+            JsonataTransformer.from_expression('datex2_mostly_flat_geojson'),
         ]
     )
     load_and_transform(inputfile, overwrite, transformer, 'flat_geojson')
