@@ -163,3 +163,61 @@ def test_post_transform_omits_ended_validities_of_split_incident() -> None:
     actual = transformer.post_transform(incidents)['incidents']
 
     assert [incident['id'] for incident in actual] == ['a.1.v02']
+
+
+def _incident(incident_id: str, coordinates: list[list[float]], **properties: Any) -> dict[str, Any]:
+    return {
+        'id': incident_id,
+        'type': 'ROAD_CLOSED',
+        'direction': 'ONE_DIRECTION',
+        'endtime': '2026-12-18T18:00:00+01:00',
+        'geometry': {'type': 'LineString', 'coordinates': coordinates},
+        **properties,
+    }
+
+
+def test_incidents_with_reversed_geometry_are_merged_to_both_directions() -> None:
+    transformer = CifsTransformer(ended_before=date(2026, 12, 1))
+    forward = [[8.1, 47.6], [8.2, 47.7], [8.3, 47.8]]
+    incidents = {
+        'incidents': [
+            _incident('a.1', forward, creationtime='2026-12-02T10:00:00+01:00', updatetime='2026-12-03T10:00:00+01:00'),
+            _incident('b.1', forward[::-1], creationtime='2026-12-01T10:00:00+01:00', updatetime='2026-12-04T10:00:00+01:00'),
+        ]
+    }
+
+    actual = transformer.post_transform(incidents)['incidents']
+
+    assert actual == [
+        {
+            'id': 'a.1',
+            'type': 'ROAD_CLOSED',
+            'direction': 'BOTH_DIRECTIONS',
+            'endtime': '2026-12-18T18:00:00+01:00',
+            'creationtime': '2026-12-01T10:00:00+01:00',
+            'updatetime': '2026-12-04T10:00:00+01:00',
+            'polyline': '47.6 8.1 47.7 8.2 47.8 8.3',
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ('first', 'second'),
+    [
+        # same direction
+        (_incident('a.1', [[8.1, 47.6], [8.2, 47.7]]), _incident('b.1', [[8.1, 47.6], [8.2, 47.7]])),
+        # reversed geometry, but other properties differ
+        (_incident('a.1', [[8.1, 47.6], [8.2, 47.7]]), _incident('b.1', [[8.2, 47.7], [8.1, 47.6]], subtype='ROAD_CLOSED_CONSTRUCTION')),
+        # points have no direction
+        (
+            {**_incident('a.1', []), 'geometry': {'type': 'Point', 'coordinates': [8.1, 47.6]}},
+            {**_incident('b.1', []), 'geometry': {'type': 'Point', 'coordinates': [8.1, 47.6]}},
+        ),
+    ],
+)
+def test_incidents_are_not_merged_without_reversed_geometry(first: dict[str, Any], second: dict[str, Any]) -> None:
+    transformer = CifsTransformer(ended_before=date(2026, 12, 1))
+
+    actual = transformer.post_transform({'incidents': [first, second]})['incidents']
+
+    assert [(incident['id'], incident['direction']) for incident in actual] == [('a.1', 'ONE_DIRECTION'), ('b.1', 'ONE_DIRECTION')]
