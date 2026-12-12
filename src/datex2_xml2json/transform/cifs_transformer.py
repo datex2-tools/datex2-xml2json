@@ -1,4 +1,5 @@
 import copy
+import json
 import logging
 import re
 from datetime import date, datetime
@@ -149,6 +150,9 @@ cifs_expression = """
 DEFAULT_INCIDENT_PRIORITY = 1
 TYPE_PRIORITIES = {'ROAD_CLOSED': 10, 'ACCIDENT': 9, 'JAM': 8, 'HAZARD': 7, 'POLICE': 2, 'CHIT_CHAT': 1}
 SUBTYPE_PRIORITIES = {'ROAD_CLOSED': 10, 'ACCIDENT': 9, 'JAM': 8, 'HAZARD': 7, 'POLICE': 2, 'CHIT_CHAT': 1}
+
+# Properties which may differ between two incidents describing the same situation in opposite directions
+PROPERTIES_IGNORED_FOR_OPPOSITE_DIRECTION_MERGE = {'id', 'polyline', 'direction', 'creationtime', 'updatetime'}
 
 
 class CifsTransformer(JsonataTransformer):
@@ -305,6 +309,49 @@ class CifsTransformer(JsonataTransformer):
 
         return incidents
 
+    @staticmethod
+    def _reversed_polyline(polyline: str) -> str:
+        coordinates = polyline.split(' ')
+        pairs = [coordinates[i : i + 2] for i in range(0, len(coordinates), 2)]
+        return ' '.join(coordinate for pair in reversed(pairs) for coordinate in pair)
+
+    @staticmethod
+    def _opposite_direction_key(incident: JsonDict) -> str:
+        return json.dumps(
+            {key: value for key, value in incident.items() if key not in PROPERTIES_IGNORED_FOR_OPPOSITE_DIRECTION_MERGE},
+            sort_keys=True,
+        )
+
+    def _merge_opposite_directions(self, incidents: list[JsonDict]) -> list[JsonDict]:
+        """
+        Merges pairs of incidents which are identical, except for id, creation/update time and a polyline in
+        reverse order, into a single incident with direction BOTH_DIRECTIONS. The merged incident retains the id of
+        the first one, the earliest creationtime and the latest updatetime.
+        Single-coordinate polylines are never merged, as their direction cannot be derived.
+        """
+        unmatched: dict[tuple[str, str], JsonDict] = {}
+        merged = []
+        for incident in incidents:
+            polyline = incident.get('polyline')
+            if not polyline or incident.get('direction') != 'ONE_DIRECTION':
+                merged.append(incident)
+                continue
+            key = self._opposite_direction_key(incident)
+            reversed_polyline = self._reversed_polyline(polyline)
+            opposite = unmatched.pop((key, reversed_polyline), None) if reversed_polyline != polyline else None
+            if opposite is None:
+                unmatched[(key, polyline)] = incident
+                merged.append(incident)
+                continue
+
+            logger.debug('Merge %s and %s with opposite directions', opposite['id'], incident['id'])
+            opposite['direction'] = 'BOTH_DIRECTIONS'
+            for time_key, pick in (('creationtime', min), ('updatetime', max)):
+                times = [t for t in (opposite.get(time_key), incident.get(time_key)) if t]
+                if times:
+                    opposite[time_key] = pick(times, key=datetime.fromisoformat)
+        return merged
+
     def post_transform(self, a_dict: JsonDict) -> JsonDict:
         """
         Retains the most expressive incident of a group of incidents describing
@@ -314,6 +361,7 @@ class CifsTransformer(JsonataTransformer):
         grouping by equivalent geometries/validity periods for situation records of the same situation.
         Afterwards, validPeriods and exceptionPeriods of each retained incident are converted into CIFS schedules,
         which may split it into multiple incidents. Incidents which ended before ended_before are omitted.
+        Finally, incidents which only differ by a reversed polyline are merged into one with direction BOTH_DIRECTIONS.
         """
         grouped_incidents = self._group_by_common_situation_record_id_substring(
             a_dict['incidents'], self.situation_record_group_prefix_regexp
@@ -321,8 +369,9 @@ class CifsTransformer(JsonataTransformer):
         incidents = self._merge_grouped_incidents_and_handle_geometry(grouped_incidents)
 
         ended_before = self.ended_before or datetime.now(tz=LOCAL_TIMEZONE).date()
-        a_dict['incidents'] = [incident for incident in incidents if not has_ended_before(incident.get('endtime'), ended_before)]
-        omitted = len(incidents) - len(a_dict['incidents'])
-        if omitted:
-            logger.info('Omitted %d incidents which ended before %s', omitted, ended_before)
+        current_incidents = [incident for incident in incidents if not has_ended_before(incident.get('endtime'), ended_before)]
+        if len(current_incidents) < len(incidents):
+            logger.info('Omitted %d incidents which ended before %s', len(incidents) - len(current_incidents), ended_before)
+
+        a_dict['incidents'] = self._merge_opposite_directions(current_incidents)
         return a_dict
