@@ -277,6 +277,7 @@ class CifsTransformer(JsonataTransformer):
         As a CIFS schedule can only describe one weekly pattern, an incident whose periods apply different times of
         day to the same weekday is split into multiple incidents with consecutive validities. Their ids are
         suffixed by .v01, .v02, ...
+        An incident whose periods are never active is omitted.
         """
         validities = convert_periods(
             incident.get('starttime'),
@@ -284,9 +285,12 @@ class CifsTransformer(JsonataTransformer):
             incident.pop('validPeriods', None),
             incident.pop('exceptionPeriods', None),
         )
+        if not validities:
+            logger.info('Omitted incident %s, as its validity periods are never active', incident.get('id'))
+            return []
         if len(validities) == 1:
-            if 'schedule' in validities[0]:
-                incident['schedule'] = validities[0]['schedule']
+            # starttime/endtime are only set if derived from periods, i.e. in case overall times are missing
+            incident.update({key: value for key, value in validities[0].items() if value is not None})
             return [incident]
 
         split_incidents = []
@@ -349,8 +353,14 @@ class CifsTransformer(JsonataTransformer):
             for time_key, pick in (('creationtime', min), ('updatetime', max)):
                 times = [t for t in (opposite.get(time_key), incident.get(time_key)) if t]
                 if times:
-                    opposite[time_key] = pick(times, key=datetime.fromisoformat)
+                    opposite[time_key] = pick(times, key=self._comparable_time)
         return merged
+
+    @staticmethod
+    def _comparable_time(iso_datetime_string: str) -> datetime:
+        """Returns an offset-aware datetime, interpreting a datetime without offset as LOCAL_TIMEZONE time."""
+        value = datetime.fromisoformat(iso_datetime_string)
+        return value if value.tzinfo else value.replace(tzinfo=LOCAL_TIMEZONE)
 
     def post_transform(self, a_dict: JsonDict) -> JsonDict:
         """

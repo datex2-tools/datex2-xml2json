@@ -28,9 +28,13 @@ DAY = timedelta(days=1)
 # Gaps up to this length are ignored when checking whether a validity is one continuous time range
 # (e.g. a period ending at 23:59 and another one starting at 00:00 of the next day)
 MAX_IGNORED_GAP = timedelta(minutes=1)
-# Time zone used to add a UTC offset to a validity start or end which does not coincide with the start or end
-# of a DATEX II period (whose original value, including offset, is used otherwise).
+# Local time zone: datetimes with offset (like startOfPeriod) are converted into it, as schedules describe local
+# wall-clock times. It is also used to add a UTC offset to a validity start or end which does not coincide with
+# the start or end of a DATEX II period (whose original value, including offset, is used otherwise).
 LOCAL_TIMEZONE = ZoneInfo('Europe/Berlin')
+# Periods are expanded into daily time ranges up to this span after their start (see _capped_end)
+MAX_PERIOD_SPAN = timedelta(days=2 * 366)
+LATEST_END = datetime(9999, 12, 30)  # noqa: DTZ001 (naive local time, like all internal datetimes)
 
 Interval = tuple[datetime, datetime]
 """Time range from inclusive start to exclusive end, as naive local wall-clock datetimes."""
@@ -47,12 +51,16 @@ class _Segment:
 
 
 def _local(iso_datetime_string: str) -> datetime:
-    return datetime.fromisoformat(iso_datetime_string).replace(tzinfo=None)
+    """Returns a DATEX II datetime as naive LOCAL_TIMEZONE wall-clock time. A datetime without offset is assumed
+    to be local already."""
+    value = datetime.fromisoformat(iso_datetime_string)
+    return value.astimezone(LOCAL_TIMEZONE).replace(tzinfo=None) if value.tzinfo else value
 
 
 def _time_of_day(iso_time_string: str) -> timedelta:
-    """Returns the time since midnight of a DATEX II time like 05:00:00.000+01:00 or 08:00:00 (its offset and
-    seconds are ignored)."""
+    """Returns the time since midnight of a DATEX II time of day like 05:00:00.000+01:00 or 08:00:00.
+    Times of day are always interpreted as local wall-clock times: their offset is ignored, as DATEX II
+    publications do not handle time zones of recurring times correctly. Seconds are ignored as well."""
     hours, minutes = iso_time_string[:5].split(':')
     return timedelta(hours=int(hours), minutes=int(minutes))
 
@@ -102,15 +110,32 @@ def _recurring_intervals(period: JsonDict, period_start: datetime, period_end: d
     return intervals
 
 
-def _intervals(periods: list[JsonDict], overall_start: datetime | None, overall_end: datetime | None) -> list[Interval] | None:
-    """Returns the time ranges described by periods, or None if a period is unbounded."""
+def _capped_end(period_start: datetime, period_end: datetime) -> datetime:
+    """
+    Caps period_end to MAX_PERIOD_SPAN after period_start, so that (practically) open-ended periods like those
+    ending 9999-12-31 neither need to be expanded day by day nor overflow the date range. As the end of the last
+    validity is replaced by the overall end time, capping only affects validities, whose periods change after it.
+    """
+    latest_end = LATEST_END if period_start >= LATEST_END - MAX_PERIOD_SPAN else period_start + MAX_PERIOD_SPAN
+    return min(period_end, latest_end)
+
+
+def _intervals(
+    periods: list[JsonDict], overall_start: datetime | None, overall_end: datetime | None, skip_unbounded: bool = False
+) -> list[Interval] | None:
+    """Returns the time ranges described by periods, or None if a period is unbounded (unless skip_unbounded,
+    which skips such periods)."""
     intervals: list[Interval] = []
     for period in periods:
         period_start = _local(period['startOfPeriod']) if period.get('startOfPeriod') else overall_start
         period_end = _local(period['endOfPeriod']) if period.get('endOfPeriod') else overall_end
         if period_start is None or period_end is None:
+            if skip_unbounded:
+                logger.warning('Period %s has no start or end, it is ignored', period)
+                continue
             logger.warning('Period %s has no start or end, cannot derive a schedule', period)
             return None
+        period_end = _capped_end(period_start, period_end)
         if _is_recurring(period):
             intervals.extend(_recurring_intervals(period, period_start, period_end))
         elif period_start < period_end:
@@ -213,17 +238,22 @@ def _validities(
 ) -> list[tuple[Interval, dict[str, str] | None]] | None:
     """
     Returns time range and schedule (None, if the time range is continuous) per segment, or None, if
-    no schedule can be derived.
+    no schedule can be derived. Returns an empty list, if the periods are never active (e.g. as exception
+    periods cover all valid periods).
     """
     if not valid_periods:
         return None
     intervals = _intervals(valid_periods, overall_start, overall_end)
-    exceptions = _intervals(exception_periods or [], overall_start, overall_end)
-    if intervals is None or exceptions is None:
+    exceptions = _intervals(exception_periods or [], overall_start, overall_end, skip_unbounded=True) or []
+    if intervals is None:
         return None
-    days = _split_at_midnight(_subtract(_union(intervals), _union(exceptions)))
-    if not days:
-        return None
+    active_intervals = _subtract(_union(intervals), _union(exceptions))
+    if not active_intervals:
+        return []
+    if _is_continuous(active_intervals):
+        # A single continuous time range needs neither a schedule nor a split into segments
+        return [((active_intervals[0][0], active_intervals[-1][1]), None)]
+    days = _split_at_midnight(active_intervals)
 
     validities: list[tuple[Interval, dict[str, str] | None]] = []
     for segment in _segments(days):
@@ -236,8 +266,8 @@ def _validities(
 def schedule(valid_periods: list[JsonDict] | None, exception_periods: list[JsonDict] | None) -> dict[str, str] | None:
     """
     Converts DATEX II validPeriods and exceptionPeriods into a single CIFS schedule (e.g. {'monday': '05:00-22:00', ...}).
-    Returns None if there is no valid period or they describe one continuous time range, as overall start and
-    end time already describe it.
+    Returns None if there is no valid period, they describe one continuous time range, as overall start and
+    end time already describe it, or they are never active.
     Raises ValueError if the periods cannot be described by a single schedule; use convert_periods instead.
     """
     validities = _validities(valid_periods, exception_periods, None, None)
@@ -265,13 +295,15 @@ def convert_periods(
     Converts overall start and end time, validPeriods and exceptionPeriods into a list of CIFS validities
     ({'starttime': ..., 'endtime': ..., 'schedule': ...}). Multiple validities are returned, if the periods
     cannot be described by a single weekly schedule. The overall start and end time are retained as start of
-    the first and end of the last validity.
+    the first and end of the last validity. Returns an empty list if the periods are never active.
     """
     overall_start = _local(starttime) if starttime else None
     overall_end = _local(endtime) if endtime else None
     validities = _validities(valid_periods, exception_periods, overall_start, overall_end)
-    if not validities:
+    if validities is None:
         return [{'starttime': starttime, 'endtime': endtime}]
+    if not validities:
+        return []
 
     original_strings: dict[datetime, str] = {}
     for period in valid_periods or []:

@@ -1,4 +1,4 @@
-from datex2_xml2json.transform.validity_period_converter import convert, schedule
+from datex2_xml2json.transform.validity_period_converter import WEEKDAYS, convert, convert_periods, schedule
 
 
 def test_overall_period_only() -> None:
@@ -415,3 +415,89 @@ def test_recurring_exception_period_removes_weekday() -> None:
         'friday': '06:00-20:00',
         'saturday': '06:00-20:00',
     }
+
+
+def test_periods_cancelled_by_exception_periods_are_never_active() -> None:
+    period = {'startOfPeriod': '2026-12-14T00:00:00+01:00', 'endOfPeriod': '2026-12-16T00:00:00+01:00'}
+
+    assert convert_periods('2026-12-14T00:00:00+01:00', '2026-12-16T00:00:00+01:00', [period], [period]) == []
+    assert schedule([period], [period]) is None
+
+
+def test_periods_without_matching_time_of_day_are_never_active() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-14T10:00:00+01:00',
+            'endOfPeriod': '2026-12-14T23:00:00+01:00',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '09:00:00', 'endTimeOfPeriod': '15:00:00'}],
+        }
+    ]
+
+    assert convert_periods('2026-12-14T10:00:00+01:00', '2026-12-14T23:00:00+01:00', valid_periods, None) == []
+
+
+def test_period_bounds_are_converted_to_local_time_but_times_of_day_are_local_already() -> None:
+    # startOfPeriod is 08:30 and endOfPeriod 16:00 local time, while times of day are local times despite their offset
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-14T07:30:00Z',
+            'endOfPeriod': '2026-12-18T15:00:00Z',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00Z', 'endTimeOfPeriod': '16:00:00Z'}],
+        }
+    ]
+
+    assert convert_periods(None, None, valid_periods, None) == [
+        {
+            'starttime': '2026-12-15T08:00:00+01:00',
+            'endtime': '2026-12-18T15:00:00Z',
+            'schedule': {day: '08:00-16:00' for day in WEEKDAYS[1:5]},
+        }
+    ]
+
+
+def test_exception_period_without_bounds_is_ignored() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-14T00:00:00+01:00',
+            'endOfPeriod': '2026-12-19T00:00:00+01:00',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '16:00:00'}],
+        }
+    ]
+    exception_periods = [{'recurringDayWeekMonthPeriod': [{'comDayWeekMonth': {'applicableDay': ['friday']}}]}]
+
+    assert schedule(valid_periods, exception_periods) == {day: '08:00-16:00' for day in WEEKDAYS[:5]}
+
+
+def test_open_ended_periods_do_not_overflow() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '9999-12-20T00:00:00+01:00',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '16:00:00'}],
+        }
+    ]
+
+    assert convert_periods('9999-12-20T00:00:00+01:00', '9999-12-31T23:59:59+01:00', valid_periods, None) == [
+        {'starttime': '9999-12-20T00:00:00+01:00', 'endtime': '9999-12-31T23:59:59+01:00', 'schedule': {'everyday': '08:00-16:00'}}
+    ]
+
+
+def test_long_periods_are_expanded_only_up_to_max_period_span() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-14T00:00:00+01:00',
+            'endOfPeriod': '9999-12-31T23:59:59+01:00',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '16:00:00'}],
+        }
+    ]
+
+    assert convert_periods('2026-12-14T00:00:00+01:00', '9999-12-31T23:59:59+01:00', valid_periods, None) == [
+        {'starttime': '2026-12-14T00:00:00+01:00', 'endtime': '9999-12-31T23:59:59+01:00', 'schedule': {'everyday': '08:00-16:00'}}
+    ]
+
+
+def test_continuous_period_starting_during_the_day_is_not_split() -> None:
+    valid_periods = [{'endOfPeriod': '2026-12-31T22:59:00Z'}]
+
+    assert convert_periods('2025-05-21T12:38:10Z', None, valid_periods, None) == [
+        {'starttime': '2025-05-21T12:38:10Z', 'endtime': '2026-12-31T22:59:00Z'}
+    ]
