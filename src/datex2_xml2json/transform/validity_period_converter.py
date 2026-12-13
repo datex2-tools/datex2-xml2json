@@ -143,6 +143,18 @@ def _intervals(
     return intervals
 
 
+def _clip(intervals: list[Interval], overall_start: datetime | None, overall_end: datetime | None) -> list[Interval]:
+    """Clips intervals to [overall_start, overall_end] (if given) and drops intervals which end up empty, as
+    periods must not extend the overall validity."""
+    clipped = []
+    for start, end in intervals:
+        clipped_start = max(start, overall_start) if overall_start else start
+        clipped_end = min(end, overall_end) if overall_end else end
+        if clipped_start < clipped_end:
+            clipped.append((clipped_start, clipped_end))
+    return clipped
+
+
 def _union(intervals: list[Interval]) -> list[Interval]:
     """Returns sorted, non-overlapping intervals, merging overlapping and adjacent ones."""
     merged: list[Interval] = []
@@ -247,7 +259,7 @@ def _validities(
     exceptions = _intervals(exception_periods or [], overall_start, overall_end, skip_unbounded=True) or []
     if intervals is None:
         return None
-    active_intervals = _subtract(_union(intervals), _union(exceptions))
+    active_intervals = _subtract(_union(_clip(intervals, overall_start, overall_end)), _union(exceptions))
     if not active_intervals:
         return []
     if _is_continuous(active_intervals):
@@ -295,7 +307,9 @@ def convert_periods(
     Converts overall start and end time, validPeriods and exceptionPeriods into a list of CIFS validities
     ({'starttime': ..., 'endtime': ..., 'schedule': ...}). Multiple validities are returned, if the periods
     cannot be described by a single weekly schedule. The overall start and end time are retained as start of
-    the first and end of the last validity. Returns an empty list if the periods are never active.
+    the first and end of the last validity, if it has a schedule (which restricts it to its active times).
+    A validity without schedule is a single continuous time range and keeps its own start and end, as the
+    overall times would extend it. Returns an empty list if the periods are never active.
     """
     overall_start = _local(starttime) if starttime else None
     overall_end = _local(endtime) if endtime else None
@@ -306,6 +320,9 @@ def convert_periods(
         return []
 
     original_strings: dict[datetime, str] = {}
+    for original_string, local in ((starttime, overall_start), (endtime, overall_end)):
+        if original_string and local:
+            original_strings[local] = original_string
     for period in valid_periods or []:
         for key in ('startOfPeriod', 'endOfPeriod'):
             if period.get(key):
@@ -317,9 +334,9 @@ def convert_periods(
         if converted_schedule:
             validity['schedule'] = converted_schedule
         converted.append(validity)
-    if starttime:
+    if starttime and 'schedule' in converted[0]:
         converted[0]['starttime'] = starttime
-    if endtime:
+    if endtime and 'schedule' in converted[-1]:
         converted[-1]['endtime'] = endtime
     return converted
 
