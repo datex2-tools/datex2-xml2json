@@ -20,8 +20,14 @@ class EndedSituationRecordFilter(AbstractTransformer):
         self.ended_before = ended_before
 
     def _has_ended(self, situation_record: JsonDict) -> bool:
+        """Returns True if situation_record has ended before ended_before. A situation record with an invalid
+        overallEndTime is treated as ended, i.e. dropped, as it could not be converted anyway."""
         end = situation_record.get('validity', {}).get('validityTimeSpecification', {}).get('overallEndTime')
-        return has_ended_before(end, self.ended_before)
+        try:
+            return has_ended_before(end, self.ended_before)
+        except (TypeError, ValueError):
+            logger.warning('Omitted situation record %s with invalid overallEndTime %r', situation_record.get('id'), end)
+            return True
 
     def transform(self, publication: JsonDict) -> JsonDict:
         payload = publication.get('d2LogicalModel', {}).get('payloadPublication', {})
