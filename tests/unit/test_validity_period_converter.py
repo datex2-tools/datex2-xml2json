@@ -20,6 +20,52 @@ def test_overall_period_only() -> None:
     assert [expected] == actual
 
 
+def test_with_validPeriods_outside_overallPeriod() -> None:
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallStartTime': '2026-12-20T00:00:00.000+01:00',
+            'overallEndTime': '2026-12-28T00:00:00.000+01:00',
+            'validPeriod': [
+                {
+                    'recurringTimePeriodOfDay': [
+                        {
+                            'type': 'TimePeriodByHour',
+                            'startTimeOfPeriod': '08:00:00.000+01:00',
+                            'endTimeOfPeriod': '16:00:00.000+01:00',
+                        }
+                    ],
+                    'recurringDayWeekMonthPeriod': [
+                        {'comDayWeekMonth': {'applicableDay': ['monday']}},
+                    ],
+                    'startOfPeriod': '2026-12-01T08:00:00.000+01:00',
+                    'endOfPeriod': '2026-12-13T16:00:00.000+01:00',
+                },
+                {
+                    'recurringTimePeriodOfDay': [
+                        {
+                            'type': 'TimePeriodByHour',
+                            'startTimeOfPeriod': '10:00:00.000+01:00',
+                            'endTimeOfPeriod': '12:00:00.000+01:00',
+                        }
+                    ],
+                    'recurringDayWeekMonthPeriod': [
+                        {'comDayWeekMonth': {'applicableDay': ['monday']}},
+                    ],
+                    'startOfPeriod': '2026-12-14T08:00:00.000+01:00',
+                },
+            ],
+        },
+    }
+
+    # Only monday 2026-12-21 10:00-12:00 of the second period lies within the overall period
+    expected = [{'starttime': '2026-12-21T10:00:00+01:00', 'endtime': '2026-12-21T12:00:00+01:00'}]
+
+    actual = convert(validity)
+
+    assert expected == actual
+
+
 def test_with_recurringTimePeriodOfDay() -> None:
     validity = {
         'validityStatus': 'definedByValidityTimeSpec',
