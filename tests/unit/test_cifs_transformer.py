@@ -221,3 +221,44 @@ def test_incidents_are_not_merged_without_reversed_geometry(first: dict[str, Any
     actual = transformer.post_transform({'incidents': [first, second]})['incidents']
 
     assert [(incident['id'], incident['direction']) for incident in actual] == [('a.1', 'ONE_DIRECTION'), ('b.1', 'ONE_DIRECTION')]
+
+
+def test_incidents_with_mixed_offset_times_are_merged() -> None:
+    transformer = CifsTransformer(ended_before=date(2026, 12, 1))
+    forward = [[8.1, 47.6], [8.2, 47.7]]
+    incidents = {
+        'incidents': [
+            _incident('a.1', forward, creationtime='2026-12-01T10:00:00+01:00', updatetime='2026-12-03T10:00:00'),
+            _incident('b.1', forward[::-1], creationtime='2026-12-01T09:30:00', updatetime='2026-12-03T09:30:00Z'),
+        ]
+    }
+
+    actual = transformer.post_transform(incidents)['incidents']
+
+    assert [(i['id'], i['direction'], i['creationtime'], i['updatetime']) for i in actual] == [
+        ('a.1', 'BOTH_DIRECTIONS', '2026-12-01T09:30:00', '2026-12-03T09:30:00Z')
+    ]
+
+
+def test_never_active_incident_is_omitted() -> None:
+    transformer = CifsTransformer(ended_before=date(2026, 12, 1))
+    period = {'startOfPeriod': '2026-12-14T00:00:00+01:00', 'endOfPeriod': '2026-12-16T00:00:00+01:00'}
+    incident = _incident('a.1', [[8.1, 47.6], [8.2, 47.7]], validPeriods=[period], exceptionPeriods=[period])
+
+    assert transformer.post_transform({'incidents': [incident]})['incidents'] == []
+
+
+def test_starttime_is_derived_from_periods_without_overall_start_time() -> None:
+    transformer = CifsTransformer(ended_before=date(2026, 12, 1))
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-14T08:00:00+01:00',
+            'endOfPeriod': '2026-12-18T16:00:00+01:00',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '16:00:00'}],
+        }
+    ]
+    incident = _incident('a.1', [[8.1, 47.6], [8.2, 47.7]], validPeriods=valid_periods)
+
+    actual = transformer.post_transform({'incidents': [incident]})['incidents']
+
+    assert [(i['starttime'], i['endtime']) for i in actual] == [('2026-12-14T08:00:00+01:00', '2026-12-18T18:00:00+01:00')]
