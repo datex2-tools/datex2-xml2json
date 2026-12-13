@@ -399,6 +399,40 @@ def test_multiple_valid_periods_with_different_recurringDayWeekMonthPeriod() -> 
     assert convert(validity) == expected
 
 
+def test_long_running_validity() -> None:
+    validity = {
+        'validityStatus': 'definedByValidityTimeSpec',
+        'validityTimeSpecification': {
+            'overallStartTime': '2026-12-07T08:00:00+01:00',
+            'validPeriod': [
+                {
+                    'startOfPeriod': '2026-12-07T08:00:00+01:00',
+                    'recurringDayWeekMonthPeriod': [
+                        {'comDayWeekMonth': {'applicableDay': ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']}}
+                    ],
+                    'recurringTimePeriodOfDay': [
+                        {'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '17:00:00'}
+                    ],
+                }
+            ],
+        },
+    }
+
+    # Without endOfPeriod and overallEndTime, the period is open-ended, so the validity has no endtime
+    assert convert(validity) == [
+        {
+            'starttime': '2026-12-07T08:00:00+01:00',
+            'schedule': {
+                'monday': '08:00-17:00',
+                'tuesday': '08:00-17:00',
+                'wednesday': '08:00-17:00',
+                'thursday': '08:00-17:00',
+                'friday': '08:00-17:00',
+            },
+        }
+    ]
+
+
 def test_exception_period_on_active_weekday_splits_validity() -> None:
     validity = {
         'validityStatus': 'definedByValidityTimeSpec',
@@ -546,4 +580,43 @@ def test_continuous_period_starting_during_the_day_is_not_split() -> None:
 
     assert convert_periods('2025-05-21T12:38:10Z', None, valid_periods, None) == [
         {'starttime': '2025-05-21T12:38:10Z', 'endtime': '2026-12-31T22:59:00Z'}
+    ]
+
+
+def test_open_ended_explicit_period_has_no_endtime() -> None:
+    assert convert_periods('2026-12-07T08:00:00+01:00', None, [{'startOfPeriod': '2026-12-07T08:00:00+01:00'}], None) == [
+        {'starttime': '2026-12-07T08:00:00+01:00'}
+    ]
+
+
+def test_open_ended_exception_period_ends_validity() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-07T00:00:00+01:00',
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '17:00:00'}],
+        }
+    ]
+    exception_periods = [{'startOfPeriod': '2026-12-12T00:00:00+01:00'}]
+
+    # The validity really ends on friday, so it keeps this end
+    assert convert_periods('2026-12-07T00:00:00+01:00', None, valid_periods, exception_periods) == [
+        {
+            'starttime': '2026-12-07T00:00:00+01:00',
+            'endtime': '2026-12-11T17:00:00+01:00',
+            'schedule': {day: '08:00-17:00' for day in WEEKDAYS[:5]},
+        }
+    ]
+
+
+def test_open_ended_period_on_single_weekday_has_no_endtime() -> None:
+    valid_periods = [
+        {
+            'startOfPeriod': '2026-12-07T00:00:00+01:00',
+            'recurringDayWeekMonthPeriod': [{'comDayWeekMonth': {'applicableDay': ['sunday']}}],
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '17:00:00'}],
+        }
+    ]
+
+    assert convert_periods('2026-12-07T00:00:00+01:00', None, valid_periods, None) == [
+        {'starttime': '2026-12-07T00:00:00+01:00', 'schedule': {'sunday': '08:00-17:00'}}
     ]
