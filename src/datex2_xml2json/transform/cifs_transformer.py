@@ -288,15 +288,34 @@ class CifsTransformer(JsonataTransformer):
             split_incidents.append(split_incident)
         return split_incidents
 
+    def _split_incidents_by_validity_and_filter_outdated(self, incidents: list[JsonDict]) -> list[JsonDict]:
+        ended_before = self.ended_before or datetime.now(tz=LOCAL_TIMEZONE).date()
+
+        current_incidents = []
+        ommited_cnt = 0
+        for incident in incidents:
+            try:
+                for split_incident in self._split_incident_by_validity(incident):
+                    if not has_ended_before(split_incident.get('endtime'), ended_before):
+                        current_incidents.append(split_incident)
+                    else:
+                        ommited_cnt += 1
+            except Exception:
+                logger.exception('Error while splitting incident %s', incident.get('id'))
+
+        if ommited_cnt > 0:
+            logger.info('Omitted %d incidents which ended before %s', ommited_cnt, ended_before)
+
+        return current_incidents
+
     def _merge_grouped_incidents_and_handle_geometry(self, grouped_incidents: dict[str, list[JsonDict]]) -> list[JsonDict]:
         incidents = []
         for key in grouped_incidents:
             try:
                 incident = self._merge_incident_group(grouped_incidents[key])
-                for incident_validity in self._split_incident_by_validity(incident):
-                    incidents.extend(self._transform_incident_geometry(incident_validity))
+                incidents.extend(self._transform_incident_geometry(incident))
             except Exception:
-                logger.exception('Error while merging for incidents of key %s', key)
+                logger.exception('Error while merging for incidents of key %s, skipping all of them', key)
 
         return incidents
 
@@ -351,22 +370,14 @@ class CifsTransformer(JsonataTransformer):
 
     def post_transform(self, a_dict: JsonDict) -> JsonDict:
         """
-        Retains the most expressive incident of a group of incidents describing
-        the same situation.
-        Currently, a common substring of the situationRecord IDs is used to group these events.
-        As this strategy is very brittle, other strategies should be considered, like
-        grouping by equivalent geometries/validity periods for situation records of the same situation.
+        Merges incidents with their causing incident, and split incidents with MultiLineGeoms
+        in an incident per LineString.
         Afterwards, validPeriods and exceptionPeriods of each retained incident are converted into CIFS schedules,
         which may split it into multiple incidents. Incidents which ended before ended_before are omitted.
         Finally, incidents which only differ by a reversed polyline are merged into one with direction BOTH_DIRECTIONS.
         """
         grouped_incidents = self._group_incidents_by_cause(a_dict['incidents'])
         incidents = self._merge_grouped_incidents_and_handle_geometry(grouped_incidents)
-
-        ended_before = self.ended_before or datetime.now(tz=LOCAL_TIMEZONE).date()
-        current_incidents = [incident for incident in incidents if not has_ended_before(incident.get('endtime'), ended_before)]
-        if len(current_incidents) < len(incidents):
-            logger.info('Omitted %d incidents which ended before %s', len(incidents) - len(current_incidents), ended_before)
-
+        current_incidents = self._split_incidents_by_validity_and_filter_outdated(incidents)
         a_dict['incidents'] = self._merge_opposite_directions(current_incidents)
         return a_dict
