@@ -34,6 +34,7 @@ MAX_IGNORED_GAP = timedelta(minutes=1)
 LOCAL_TIMEZONE = ZoneInfo('Europe/Berlin')
 # Periods are expanded into daily time ranges up to this span after their start (see _capped_end)
 MAX_PERIOD_SPAN = timedelta(days=2 * 366)
+MAX_CAP_MARGIN = timedelta(days=8)
 LATEST_END = datetime(9999, 12, 30)  # noqa: DTZ001 (naive local time, like all internal datetimes)
 
 Interval = tuple[datetime, datetime]
@@ -123,19 +124,22 @@ def _capped_end(period_start: datetime, period_end: datetime) -> datetime:
 def _intervals(
     periods: list[JsonDict], overall_start: datetime | None, overall_end: datetime | None, skip_unbounded: bool = False
 ) -> list[Interval] | None:
-    """Returns the time ranges described by periods, or None if a period is unbounded (unless skip_unbounded,
-    which skips such periods)."""
+    """
+    Returns the time ranges described by periods, or None if a period has no start (unless skip_unbounded,
+    which skips such periods). A period without end (neither its own nor an overall end) is open-ended: it is
+    expanded up to MAX_PERIOD_SPAN (see _capped_end).
+    """
     intervals: list[Interval] = []
     for period in periods:
         period_start = _local(period['startOfPeriod']) if period.get('startOfPeriod') else overall_start
         period_end = _local(period['endOfPeriod']) if period.get('endOfPeriod') else overall_end
-        if period_start is None or period_end is None:
+        if period_start is None:
             if skip_unbounded:
-                logger.warning('Period %s has no start or end, it is ignored', period)
+                logger.warning('Period %s has no start, it is ignored', period)
                 continue
-            logger.warning('Period %s has no start or end, cannot derive a schedule', period)
+            logger.warning('Period %s has no start, cannot derive a schedule', period)
             return None
-        period_end = _capped_end(period_start, period_end)
+        period_end = _capped_end(period_start, period_end or LATEST_END)
         if _is_recurring(period):
             intervals.extend(_recurring_intervals(period, period_start, period_end))
         elif period_start < period_end:
@@ -309,7 +313,9 @@ def convert_periods(
     cannot be described by a single weekly schedule. The overall start and end time are retained as start of
     the first and end of the last validity, if it has a schedule (which restricts it to its active times).
     A validity without schedule is a single continuous time range and keeps its own start and end, as the
-    overall times would extend it. Returns an empty list if the periods are never active.
+    overall times would extend it. If there is no overall end time and the last validity lasts until the capped end
+    of an open-ended valid period (one without end), it has no endtime either, as its computed end is only an
+    artefact of capping the expansion (see _capped_end). Returns an empty list if the periods are never active.
     """
     overall_start = _local(starttime) if starttime else None
     overall_end = _local(endtime) if endtime else None
@@ -338,7 +344,23 @@ def convert_periods(
         converted[0]['starttime'] = starttime
     if endtime and 'schedule' in converted[-1]:
         converted[-1]['endtime'] = endtime
+    if not endtime and _ends_at_cap(validities[-1][0][1], valid_periods or [], overall_start):
+        del converted[-1]['endtime']
     return converted
+
+
+def _ends_at_cap(end: datetime, valid_periods: list[JsonDict], overall_start: datetime | None) -> bool:
+    """
+    Returns True if end is (close to) the capped end of an open-ended valid period, i.e. it is no real end but an
+    artefact of capping the expansion (see _capped_end). As the last daily time range of a recurring period may end
+    up to a week before the cap (e.g. for a period applicable on mondays only), a margin of MAX_CAP_MARGIN is used.
+    """
+    for period in valid_periods:
+        period_start = _local(period['startOfPeriod']) if period.get('startOfPeriod') else overall_start
+        if not period.get('endOfPeriod') and period_start is not None:
+            if end >= _capped_end(period_start, LATEST_END) - MAX_CAP_MARGIN:
+                return True
+    return False
 
 
 def has_ended_before(endtime: str | None, day: date) -> bool:
