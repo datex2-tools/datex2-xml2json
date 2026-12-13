@@ -1,7 +1,7 @@
 import copy
 import json
 import logging
-import re
+from collections import defaultdict
 from datetime import date, datetime
 
 from datex2_xml2json.util import JsonDict
@@ -22,6 +22,8 @@ cifs_expression = """
         properties.validityStatus!="suspended"
         ][].{
         "id": properties.id,
+        /* cause will be popped during post-processing. We use it to merge situation records with their cause */
+        "cause": properties.cause,
         "creationtime": properties.situationRecordCreationTime,
         "updatetime": properties.situationRecordVersionTime,
         "source": properties.sourceIdentification? {
@@ -156,13 +158,6 @@ PROPERTIES_IGNORED_FOR_OPPOSITE_DIRECTION_MERGE = {'id', 'polyline', 'direction'
 
 
 class CifsTransformer(JsonataTransformer):
-    # This pattern is used to exract the common ID prefix of all situation records which
-    # should be grouped in a single CIFS entry.
-    # Currently expected patterns are:
-    # 1. four hyphen separated numeric values, followed by no or any subsring
-    # 2. Any string/char prefix followed by dot + number
-    situation_record_group_prefix_regexp = r'^(\d+-\d\d\d\dV\d+)$|^(\d+-\d+-\d+-\d+-gegen).*|^(\d+-\d+-\d+-\d+).*|^(.*)\.\d+$'
-
     def __init__(self, ended_before: date | None = None) -> None:
         """
         ended_before: incidents ending before this date (in LOCAL_TIMEZONE) are omitted. Defaults to the
@@ -172,20 +167,12 @@ class CifsTransformer(JsonataTransformer):
         super().__init__(cifs_expression)
         self.ended_before = ended_before
 
-    def _group_by_common_situation_record_id_substring(self, incidents: list[JsonDict], pattern: str) -> dict[str, list[JsonDict]]:
-        grouped_incidents: dict[str, list[JsonDict]] = {}
-        p = re.compile(pattern)
+    def _group_incidents_by_cause(self, incidents: list[JsonDict]) -> dict[str, list[JsonDict]]:
+        grouped_incidents: dict[str, list[JsonDict]] = defaultdict(list)
 
         for incident in incidents:
-            m = p.match(incident['id'])
-            if m is None:
-                logger.warning(f'No match for id {incident["id"]} with pattern {pattern} ')
-                continue
-            common_id_substring = next(group for group in m.groups() if group is not None)
-            if common_id_substring in grouped_incidents:
-                grouped_incidents[common_id_substring].append(incident)
-            else:
-                grouped_incidents[common_id_substring] = [incident]
+            cause_or_incident_id = incident.pop('cause', incident['id'])
+            grouped_incidents[cause_or_incident_id].append(incident)
 
         return grouped_incidents
 
@@ -373,9 +360,7 @@ class CifsTransformer(JsonataTransformer):
         which may split it into multiple incidents. Incidents which ended before ended_before are omitted.
         Finally, incidents which only differ by a reversed polyline are merged into one with direction BOTH_DIRECTIONS.
         """
-        grouped_incidents = self._group_by_common_situation_record_id_substring(
-            a_dict['incidents'], self.situation_record_group_prefix_regexp
-        )
+        grouped_incidents = self._group_incidents_by_cause(a_dict['incidents'])
         incidents = self._merge_grouped_incidents_and_handle_geometry(grouped_incidents)
 
         ended_before = self.ended_before or datetime.now(tz=LOCAL_TIMEZONE).date()

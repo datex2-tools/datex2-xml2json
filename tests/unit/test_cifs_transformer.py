@@ -58,6 +58,7 @@ def test_most_specific_type_and_subtype_is_retained_on_merge(
     second_sr = {
         'id': '1487640-1487641-1487644-3508083-sperrung',
         'type': type_subtype_second_situation_record[0],
+        'cause': '1487640-1487641-1487644-3508083',
         'subtype': type_subtype_second_situation_record[1],
         'geometry': {'type': 'LineString', 'coordinates': [[8.110721, 47.606249], [8.110684, 47.60628]]},
     }
