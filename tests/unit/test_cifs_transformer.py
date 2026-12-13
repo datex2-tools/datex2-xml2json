@@ -263,3 +263,19 @@ def test_starttime_is_derived_from_periods_without_overall_start_time() -> None:
     actual = transformer.post_transform({'incidents': [incident]})['incidents']
 
     assert [(i['starttime'], i['endtime']) for i in actual] == [('2026-12-14T08:00:00+01:00', '2026-12-18T18:00:00+01:00')]
+
+
+@pytest.mark.parametrize('properties', [{'updatetime': 'garbage'}, {'creationtime': '2026-12-31T24:00:00Z'}, {'endtime': 'garbage'}])
+def test_incident_with_invalid_timestamp_is_omitted_only(properties: dict[str, str]) -> None:
+    transformer = CifsTransformer(ended_before=date(2026, 12, 1))
+    incidents = {
+        'incidents': [
+            _incident('a.1', [[8.1, 47.6], [8.2, 47.7]]),
+            _incident('b.1', [[9.1, 48.6], [9.2, 48.7]], **properties),
+            _incident('c.1', [[7.1, 46.6], [7.2, 46.7]]),
+        ]
+    }
+
+    actual = transformer.post_transform(incidents)['incidents']
+
+    assert [incident['id'] for incident in actual] == ['a.1', 'c.1']

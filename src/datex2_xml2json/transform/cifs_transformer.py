@@ -288,6 +288,18 @@ class CifsTransformer(JsonataTransformer):
             split_incidents.append(split_incident)
         return split_incidents
 
+    @staticmethod
+    def _check_timestamps(incident: JsonDict) -> None:
+        """Raises ValueError if a timestamp of incident is not a valid ISO 8601 datetime, as an invalid timestamp
+        would invalidate the whole CIFS feed."""
+        for key in ('creationtime', 'updatetime', 'starttime', 'endtime'):
+            value = incident.get(key)
+            if value is not None:
+                try:
+                    datetime.fromisoformat(value)
+                except (TypeError, ValueError) as e:
+                    raise ValueError(f'Invalid {key} {value!r}') from e
+
     def _split_incidents_by_validity_and_filter_outdated(self, incidents: list[JsonDict]) -> list[JsonDict]:
         ended_before = self.ended_before or datetime.now(tz=LOCAL_TIMEZONE).date()
 
@@ -295,6 +307,7 @@ class CifsTransformer(JsonataTransformer):
         ommited_cnt = 0
         for incident in incidents:
             try:
+                self._check_timestamps(incident)
                 for split_incident in self._split_incident_by_validity(incident):
                     if not has_ended_before(split_incident.get('endtime'), ended_before):
                         current_incidents.append(split_incident)
@@ -342,24 +355,27 @@ class CifsTransformer(JsonataTransformer):
         unmatched: dict[tuple[str, str], JsonDict] = {}
         merged = []
         for incident in incidents:
-            polyline = incident.get('polyline')
-            if not polyline or incident.get('direction') != 'ONE_DIRECTION':
-                merged.append(incident)
-                continue
-            key = self._opposite_direction_key(incident)
-            reversed_polyline = self._reversed_polyline(polyline)
-            opposite = unmatched.pop((key, reversed_polyline), None) if reversed_polyline != polyline else None
-            if opposite is None:
-                unmatched[(key, polyline)] = incident
-                merged.append(incident)
-                continue
+            try:
+                polyline = incident.get('polyline')
+                if not polyline or incident.get('direction') != 'ONE_DIRECTION':
+                    merged.append(incident)
+                    continue
+                key = self._opposite_direction_key(incident)
+                reversed_polyline = self._reversed_polyline(polyline)
+                opposite = unmatched.pop((key, reversed_polyline), None) if reversed_polyline != polyline else None
+                if opposite is None:
+                    unmatched[(key, polyline)] = incident
+                    merged.append(incident)
+                    continue
 
-            logger.debug('Merge %s and %s with opposite directions', opposite['id'], incident['id'])
-            opposite['direction'] = 'BOTH_DIRECTIONS'
-            for time_key, pick in (('creationtime', min), ('updatetime', max)):
-                times = [t for t in (opposite.get(time_key), incident.get(time_key)) if t]
-                if times:
-                    opposite[time_key] = pick(times, key=self._comparable_time)
+                logger.debug('Merge %s and %s with opposite directions', opposite['id'], incident['id'])
+                opposite['direction'] = 'BOTH_DIRECTIONS'
+                for time_key, pick in (('creationtime', min), ('updatetime', max)):
+                    times = [t for t in (opposite.get(time_key), incident.get(time_key)) if t]
+                    if times:
+                        opposite[time_key] = pick(times, key=self._comparable_time)
+            except Exception:
+                logger.exception('Error while merging opposite directions for incident %s, skipping it', incident.get('id'))
         return merged
 
     @staticmethod
