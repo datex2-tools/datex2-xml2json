@@ -128,7 +128,8 @@
                         {
                           "carriageway": {
                             "value": "mainCarriageway"
-                          }
+                          },
+                          "originalNumberOfLanes": 2
                         }
                       ],
                       "lengthAffected": 9981.109

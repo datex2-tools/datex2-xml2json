@@ -108,7 +108,7 @@ SituationRecord | impact/impactExtended/hardShoulderStatus | hardShoulderStatus 
 SituationRecord | impact/impactExtended/residualHeight | residualHeight | DOUBLE |originates from  German [Datenmodell für Baustellen Version 04-00-00 – 05|2017](https://mobilithek.info/cms/downloads/dataprofile-roadworks) profile extension|
 SituationRecord | impact/impactExtended/maxVehicleWeight | maxVehicleWeight | DOUBLE |originates from  German [Datenmodell für Baustellen Version 04-00-00 – 05|2017](https://mobilithek.info/cms/downloads/dataprofile-roadworks) profile extension|
 SituationRecord | impact/capacityRemaining | capacityRemaining | INT ||
-SituationRecord | impact/originalNumberOfLanes | originalNumberOfLanes | DOUBLE ||
+SituationRecord | locationReference/supplementaryPositionalDescription/carriageway[0]/originalNumberOfLanes | originalNumberOfLanes | INT | Note: in DATEXII v2, originalNumberOfLanes is a property of impact, in v3 it moved to carriageway. We assume a single carriageway object at most!|
 SituationRecord | numberOfObstructions              | numberOfObstructions | INT | (No example found yet)|
 SituationRecord | forVehiclesWithCharacteristicsOf  | forVehiclesWithCharacteristicsOf | JSON-Array | |
 SituationRecord | validity/validityStatus           | validityStatus| VARCHAR | https://datexbrowserv34.tamtamresearch.com/#/enumeration/ns/Common/pkg/Enumerations/enum/ValidityStatusEnum

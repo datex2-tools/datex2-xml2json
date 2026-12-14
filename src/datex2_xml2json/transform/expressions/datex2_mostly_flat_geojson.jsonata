@@ -46,7 +46,7 @@
         /* Note: other publication (i.e. TrafficMessages) use roadClosed and forVehiclesWithCharacteristicsOf */
         "maxVehicleWeight": impact.impactExtension.impactExtended.laneRestriction[lane="allLanesCompleteCarriageway"].maxVehicleWeight,
         "capacityRemaining": impact.capacityRemaining,
-        "originalNumberOfLanes": impact.originalNumberOfLanes,
+        "originalNumberOfLanes": locationReference.supplementaryPositionalDescription.carriageway[0].originalNumberOfLanes,
         /* is numberOfObstructions used?*/
         "numberOfObstructions": impact.numberOfObstructions,
         /* Note: some publications (i.e. BEMaS use impactExtended to communicate height and weight restrictions ) */
