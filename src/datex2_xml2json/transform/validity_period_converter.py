@@ -49,6 +49,10 @@ class _Segment:
     days: list[date]
     # Weekdays within the segment without any time range. Such a weekday must not be added to the pattern later.
     idle_weekdays: set[str] = field(default_factory=set)
+    # Weekday and start of the first day, if its time ranges may be cut versions of later ones (see _segments)
+    cut_first_day: tuple[str, str] | None = None
+    # A segment is closed after a last day, whose time ranges are cut versions of the pattern (see _segments)
+    closed: bool = False
 
 
 def _local(iso_datetime_string: str) -> datetime:
@@ -83,9 +87,9 @@ def _is_recurring(period: JsonDict) -> bool:
 
 def _recurring_intervals(period: JsonDict, period_start: datetime, period_end: datetime) -> list[Interval]:
     """
-    Returns the daily time ranges of a recurring period on every applicable day.
-    A time range of day is only included if it starts and ends within startOfPeriod and endOfPeriod.
-    Without recurringTimePeriodOfDay, whole applicable days are included, cut to startOfPeriod and endOfPeriod.
+    Returns the daily time ranges of a recurring period on every applicable day, cut to startOfPeriod and
+    endOfPeriod (a time range only partly within the period is retained in part).
+    Without recurringTimePeriodOfDay, whole applicable days are included.
     An end time not after the start time denotes a time range ending on the next day.
     """
     applicable_weekdays = _applicable_weekdays(period)
@@ -99,13 +103,10 @@ def _recurring_intervals(period: JsonDict, period_start: datetime, period_end: d
     while day <= period_end.date():
         if WEEKDAYS[day.weekday()] in applicable_weekdays:
             midnight = datetime.combine(day, time())
-            if not times_of_day:
-                interval = (max(midnight, period_start), min(midnight + DAY, period_end))
+            daily_ranges = [(midnight + start, midnight + end + (DAY if end <= start else timedelta())) for start, end in times_of_day]
+            for start, end in daily_ranges or [(midnight, midnight + DAY)]:
+                interval = (max(start, period_start), min(end, period_end))
                 if interval[0] < interval[1]:
-                    intervals.append(interval)
-            for start, end in times_of_day:
-                interval = (midnight + start, midnight + end + (DAY if end <= start else timedelta()))
-                if interval[0] >= period_start and interval[1] <= period_end:
                     intervals.append(interval)
         day += DAY
     return intervals
@@ -203,12 +204,29 @@ def _time_range(interval: Interval) -> str:
     return f'{start:%H:%M}-{end_of_range}'
 
 
-def _segments(days: dict[date, list[Interval]]) -> list[_Segment]:
+def _cut_start(time_ranges: tuple[str, ...], cut: str) -> tuple[str, ...]:
+    """Returns time_ranges (HH:MM-HH:MM) cut to start at cut, e.g. ('08:00-16:00',) cut at 09:00 is ('09:00-16:00',)."""
+    return tuple(f'{max(start, cut)}-{end}' for start, end in (time_range.split('-') for time_range in time_ranges) if end > cut)
+
+
+def _cut_end(time_ranges: tuple[str, ...], cut: str) -> tuple[str, ...]:
+    """Returns time_ranges (HH:MM-HH:MM) cut to end at cut, e.g. ('08:00-16:00',) cut at 12:00 is ('08:00-12:00',)."""
+    return tuple(f'{start}-{min(end, cut)}' for start, end in (time_range.split('-') for time_range in time_ranges) if start < cut)
+
+
+def _segments(days: dict[date, list[Interval]], overall_start: datetime | None, overall_end: datetime | None) -> list[_Segment]:
     """
     Groups consecutive days into segments, which can each be described by one weekly pattern. A segment is
     extended by the next day, as long as
     * the day has the same time ranges as previous days of the same weekday within the segment, and
     * no day without time ranges falls on a weekday which has time ranges in the segment.
+
+    As a validity's starttime and endtime cut its schedule, the first and the last day of a segment may have cut
+    versions of the time ranges of the same weekday (e.g. 09:00-16:00 instead of 08:00-16:00, if the period starts
+    at 09:00): the first day's time ranges are replaced by the full ones of the next day of the same weekday, and a
+    last day with time ranges cut at their end closes the segment.
+    This requires the validity to start (end) at the start (end) of the first (last) day's time ranges, which is
+    not the case for the first (last) segment, if it starts (ends) at a different overall start (end) time.
     """
     segments: list[_Segment] = []
     current: _Segment | None = None
@@ -221,13 +239,34 @@ def _segments(days: dict[date, list[Interval]]) -> list[_Segment]:
                 current = None
             elif current is not None:
                 current.idle_weekdays.add(weekday)
-        elif current is not None and (
-            current.pattern.get(weekday) == time_ranges or (weekday not in current.pattern and weekday not in current.idle_weekdays)
-        ):
-            current.pattern[weekday] = time_ranges
+            day += DAY
+            continue
+
+        pattern_ranges = current.pattern.get(weekday) if current is not None else None
+        may_cut_end = day < last_day or overall_end is None or overall_end == days[day][-1][1]
+        if current is None or current.closed:
+            extends, closes = False, False
+        elif pattern_ranges == time_ranges:
+            extends, closes = True, False
+        elif current.cut_first_day is not None and current.cut_first_day[0] == weekday:
+            # first recurrence of the first day's weekday: the first day may have had cut time ranges
+            extends, closes = pattern_ranges == _cut_start(time_ranges, current.cut_first_day[1]), False
+        elif pattern_ranges is None:
+            extends, closes = weekday not in current.idle_weekdays, False
+        else:
+            extends = closes = may_cut_end and time_ranges == _cut_end(pattern_ranges, time_ranges[-1].split('-')[1])
+
+        if extends and current is not None:
+            if current.cut_first_day is not None and current.cut_first_day[0] == weekday:
+                current.cut_first_day = None
+            if not closes:
+                current.pattern[weekday] = time_ranges
+            current.closed = closes
             current.days.append(day)
         else:
+            may_cut_start = bool(segments) or overall_start is None or overall_start == days[day][0][0]
             current = _Segment({weekday: time_ranges}, [day])
+            current.cut_first_day = (weekday, time_ranges[0].split('-')[0]) if may_cut_start else None
             segments.append(current)
         day += DAY
     return segments
@@ -272,7 +311,7 @@ def _validities(
     days = _split_at_midnight(active_intervals)
 
     validities: list[tuple[Interval, dict[str, str] | None]] = []
-    for segment in _segments(days):
+    for segment in _segments(days, overall_start, overall_end):
         segment_intervals = _union([interval for day in segment.days for interval in days[day]])
         time_range = (segment_intervals[0][0], segment_intervals[-1][1])
         validities.append((time_range, None if _is_continuous(segment_intervals) else _schedule(segment)))
