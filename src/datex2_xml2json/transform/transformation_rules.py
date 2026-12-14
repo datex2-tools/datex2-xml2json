@@ -333,7 +333,6 @@ class TransformationRuleFactory:
             'openlrGeoCoordinate': ['openlrPointLocationReference'],
             '@xmlns': [],
             'exchange': [],
-            'originalNumberOfLanes': ['impact'],  # TODO, check, if we shold copy this value to carriageways
             # v3  dropped CarParks Situation. We map to serviceDisruption which seems not to have an equivalent to carParkIdentity:
             'carParkIdentity': [],
         }

@@ -30,6 +30,7 @@
         "extendedLaneStatusCoded": "sluu2xors",
         "hardShoulderStatus": "availableForStopping",
         "capacityRemaining": 1580.0,
+        "originalNumberOfLanes": 2,
         "validityStatus": "definedByValidityTimeSpec",
         "overallStartTime": "2026-09-28T09:00:00.000+02:00",
         "overallEndTime": "2026-09-28T17:00:00.000+02:00",

@@ -106,7 +106,8 @@
                         {
                           "carriageway": {
                             "value": "mainCarriageway"
-                          }
+                          },
+                          "originalNumberOfLanes": 4
                         }
                       ],
                       "lengthAffected": 3954.0
@@ -316,7 +317,8 @@
                         {
                           "carriageway": {
                             "value": "mainCarriageway"
-                          }
+                          },
+                          "originalNumberOfLanes": 3
                         }
                       ],
                       "lengthAffected": 2005.0
@@ -488,7 +490,8 @@
                         {
                           "carriageway": {
                             "value": "mainCarriageway"
-                          }
+                          },
+                          "originalNumberOfLanes": 4
                         }
                       ],
                       "lengthAffected": 4550.0
