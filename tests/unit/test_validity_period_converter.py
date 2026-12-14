@@ -1,3 +1,6 @@
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
 from datex2_xml2json.transform.validity_period_converter import WEEKDAYS, convert, convert_periods, schedule
 
 
@@ -504,7 +507,7 @@ def test_periods_cancelled_by_exception_periods_are_never_active() -> None:
     assert schedule([period], [period]) is None
 
 
-def test_periods_without_matching_time_of_day_are_never_active() -> None:
+def test_time_range_partly_within_period_is_cut() -> None:
     valid_periods = [
         {
             'startOfPeriod': '2026-12-14T10:00:00+01:00',
@@ -513,7 +516,9 @@ def test_periods_without_matching_time_of_day_are_never_active() -> None:
         }
     ]
 
-    assert convert_periods('2026-12-14T10:00:00+01:00', '2026-12-14T23:00:00+01:00', valid_periods, None) == []
+    assert convert_periods('2026-12-14T10:00:00+01:00', '2026-12-14T23:00:00+01:00', valid_periods, None) == [
+        {'starttime': '2026-12-14T10:00:00+01:00', 'endtime': '2026-12-14T15:00:00+01:00'}
+    ]
 
 
 def test_period_bounds_are_converted_to_local_time_but_times_of_day_are_local_already() -> None:
@@ -528,9 +533,9 @@ def test_period_bounds_are_converted_to_local_time_but_times_of_day_are_local_al
 
     assert convert_periods(None, None, valid_periods, None) == [
         {
-            'starttime': '2026-12-15T08:00:00+01:00',
+            'starttime': '2026-12-14T07:30:00Z',
             'endtime': '2026-12-18T15:00:00Z',
-            'schedule': {day: '08:00-16:00' for day in WEEKDAYS[1:5]},
+            'schedule': {'monday': '08:30-16:00', **{day: '08:00-16:00' for day in WEEKDAYS[1:5]}},
         }
     ]
 
@@ -620,3 +625,117 @@ def test_open_ended_period_on_single_weekday_has_no_endtime() -> None:
     assert convert_periods('2026-12-07T00:00:00+01:00', None, valid_periods, None) == [
         {'starttime': '2026-12-07T00:00:00+01:00', 'schedule': {'sunday': '08:00-17:00'}}
     ]
+
+
+def _active_ranges(validities: list[dict[str, Any]]) -> dict[date, list[str]]:
+    """
+    Expands CIFS validities into the time ranges they are active per day (as HH:MM-HH:MM), i.e. the time ranges
+    of each validity's schedule (or the whole day without schedule), cut to its starttime and endtime.
+    Assumes all times have the same offset and no time range crosses midnight.
+    """
+    active: dict[date, list[str]] = {}
+    for validity in validities:
+        start = datetime.fromisoformat(validity['starttime']).replace(tzinfo=None)
+        end = datetime.fromisoformat(validity['endtime']).replace(tzinfo=None)
+        validity_schedule = validity.get('schedule')
+        if validity_schedule and 'everyday' in validity_schedule:
+            validity_schedule = dict.fromkeys(WEEKDAYS, validity_schedule['everyday'])
+        day = start.date()
+        while day <= end.date():
+            if validity_schedule is None:
+                time_ranges = ['00:00-23:59']
+            else:
+                time_ranges = (
+                    validity_schedule.get(WEEKDAYS[day.weekday()], '').split(',') if WEEKDAYS[day.weekday()] in validity_schedule else []
+                )
+            for time_range in time_ranges:
+                range_start, range_end = (datetime.combine(day, time.fromisoformat(t)) for t in time_range.split('-'))
+                range_start, range_end = max(range_start, start), min(range_end, end)
+                if range_start < range_end:
+                    active.setdefault(day, []).append(f'{range_start:%H:%M}-{range_end:%H:%M}')
+            day += timedelta(days=1)
+    return active
+
+
+def _daily_period(start: str, end: str) -> list[dict[str, Any]]:
+    return [
+        {
+            'startOfPeriod': start,
+            'endOfPeriod': end,
+            'recurringTimePeriodOfDay': [{'type': 'TimePeriodByHour', 'startTimeOfPeriod': '08:00:00', 'endTimeOfPeriod': '16:00:00'}],
+        }
+    ]
+
+
+def test_partial_time_range_on_first_day_is_retained() -> None:
+    # 2026-12-01 is a tuesday, the period starts within the daily time range 08:00-16:00
+    valid_periods = _daily_period('2026-12-01T09:00:00+01:00', '2026-12-04T16:00:00+01:00')
+
+    validities = convert_periods('2026-12-01T09:00:00+01:00', '2026-12-04T16:00:00+01:00', valid_periods, None)
+
+    assert _active_ranges(validities) == {
+        date(2026, 12, 1): ['09:00-16:00'],
+        date(2026, 12, 2): ['08:00-16:00'],
+        date(2026, 12, 3): ['08:00-16:00'],
+        date(2026, 12, 4): ['08:00-16:00'],
+    }
+
+
+def test_partial_time_range_on_last_day_is_retained() -> None:
+    # Same on the last day: the period ends within the daily time range 08:00-16:00
+    valid_periods = _daily_period('2026-12-01T08:00:00+01:00', '2026-12-04T12:00:00+01:00')
+
+    validities = convert_periods('2026-12-01T08:00:00+01:00', '2026-12-04T12:00:00+01:00', valid_periods, None)
+
+    assert _active_ranges(validities) == {
+        date(2026, 12, 1): ['08:00-16:00'],
+        date(2026, 12, 2): ['08:00-16:00'],
+        date(2026, 12, 3): ['08:00-16:00'],
+        date(2026, 12, 4): ['08:00-12:00'],
+    }
+
+
+def test_partial_time_range_on_first_day_is_retained_with_earlier_overall_start() -> None:
+    valid_periods = _daily_period('2026-12-01T09:00:00+01:00', '2026-12-04T16:00:00+01:00')
+
+    validities = convert_periods('2026-12-01T00:00:00+01:00', '2026-12-04T16:00:00+01:00', valid_periods, None)
+
+    assert _active_ranges(validities)[date(2026, 12, 1)] == ['09:00-16:00']
+
+
+def test_partial_time_range_on_first_day_does_not_split_validity() -> None:
+    # Over several weeks, the partial first tuesday must not lead to a separate validity per weekly pattern
+    valid_periods = _daily_period('2026-12-01T09:00:00+01:00', '2026-12-18T16:00:00+01:00')
+
+    validities = convert_periods('2026-12-01T09:00:00+01:00', '2026-12-18T16:00:00+01:00', valid_periods, None)
+
+    assert len(validities) == 1
+    active = _active_ranges(validities)
+    assert active[date(2026, 12, 1)] == ['09:00-16:00']
+    assert all(time_ranges == ['08:00-16:00'] for day, time_ranges in active.items() if day != date(2026, 12, 1))
+    assert len(active) == 18
+
+
+def test_time_range_cut_within_validity_is_not_extended() -> None:
+    # An exception cuts wednesday 2026-12-09 at 12:00, the validity continues afterwards
+    valid_periods = _daily_period('2026-12-07T08:00:00+01:00', '2026-12-18T16:00:00+01:00')
+    exception_periods = [{'startOfPeriod': '2026-12-09T12:00:00+01:00', 'endOfPeriod': '2026-12-10T00:00:00+01:00'}]
+
+    validities = convert_periods('2026-12-07T08:00:00+01:00', '2026-12-18T16:00:00+01:00', valid_periods, exception_periods)
+
+    active = _active_ranges(validities)
+    assert active[date(2026, 12, 9)] == ['08:00-12:00']
+    assert all(time_ranges == ['08:00-16:00'] for day, time_ranges in active.items() if day != date(2026, 12, 9))
+    assert len(active) == 12
+
+
+def test_partial_time_range_on_first_day_with_earlier_overall_start_over_several_weeks() -> None:
+    # The overall start before the period start must not make 08:00-09:00 on the first day active
+    valid_periods = _daily_period('2026-12-01T09:00:00+01:00', '2026-12-18T16:00:00+01:00')
+
+    validities = convert_periods('2026-12-01T00:00:00+01:00', '2026-12-18T16:00:00+01:00', valid_periods, None)
+
+    active = _active_ranges(validities)
+    assert active[date(2026, 12, 1)] == ['09:00-16:00']
+    assert all(time_ranges == ['08:00-16:00'] for day, time_ranges in active.items() if day != date(2026, 12, 1))
+    assert len(active) == 18
