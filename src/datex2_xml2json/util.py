@@ -1,9 +1,11 @@
 import json
+import os
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from importlib.resources import as_file, files
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from rs_xml2json import convert
 
@@ -21,6 +23,38 @@ def schema_path(schema: str) -> Iterator[str]:
     """
     with as_file(files('datex2_xml2json').joinpath('schema')) as schema_dir:
         yield str(schema_dir / Path(schema).relative_to('schema'))
+
+
+def _current_umask() -> int:
+    umask = os.umask(0)
+    os.umask(umask)
+    return umask
+
+
+@contextmanager
+def atomic_write(path: str | Path, encoding: str = 'utf-8') -> Iterator[TextIO]:
+    """
+    Yields a text file to write the content of path to. The content is written to a temporary file in path's
+    directory (created if missing), which replaces path only after the with block completed successfully.
+    So readers of path never see a partially written file, and path is left unchanged if writing fails, in which
+    case the temporary file is removed. The resulting file gets the usual permissions (0o666 minus umask),
+    not the owner-only permissions of temporary files.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # The temporary file must be in the same directory (i.e. on the same file system) to be renamed atomically
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f'.{target.name}.', suffix='.tmp')
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, 'w', encoding=encoding) as f:
+            yield f
+            f.flush()
+            os.fsync(f.fileno())
+        tmp_path.chmod(0o666 & ~_current_umask())
+        tmp_path.replace(target)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def load_as_json_using_schema(filename: str, schemafile: str) -> JsonDict:
