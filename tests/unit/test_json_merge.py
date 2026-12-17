@@ -74,6 +74,33 @@ def test_pattern_matching_no_file_raises_and_leaves_output_unchanged(tmp_path: P
     assert json.loads(output.read_text()) == {'incidents': [{'id': 'old'}]}
 
 
+def test_missing_literal_path_raises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match='No such file'):
+        merge_json_files([tmp_path / 'missing.json'], tmp_path / 'merged.json')
+
+
+@pytest.mark.parametrize('as_path', [True, False])
+def test_file_name_with_glob_metacharacters_is_taken_literally(tmp_path: Path, as_path: bool) -> None:
+    literal = _write(tmp_path / 'region[1].json', {'incidents': [{'id': 'literal'}]})
+    _write(tmp_path / 'region1.json', {'incidents': [{'id': 'glob match'}]})
+    output = tmp_path / 'out' / 'merged.json'
+
+    merge_json_files([literal if as_path else str(literal)], output)
+
+    assert json.loads(output.read_text()) == {'incidents': [{'id': 'literal'}]}
+
+
+def test_output_file_matched_by_pattern_is_not_merged_into_itself(tmp_path: Path) -> None:
+    _write(tmp_path / 'a.json', {'incidents': [{'id': 'a'}]})
+    output = tmp_path / 'merged.json'
+
+    for _ in range(2):
+        count = merge_json_files([f'{tmp_path}/*.json'], output)
+
+    assert count == 1
+    assert json.loads(output.read_text()) == {'incidents': [{'id': 'a'}]}
+
+
 def test_existing_output_file_is_replaced(tmp_path: Path) -> None:
     output = _write(tmp_path / 'merged.json', {'incidents': [{'id': 'old'}]})
 
