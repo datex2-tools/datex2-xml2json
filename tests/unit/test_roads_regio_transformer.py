@@ -85,7 +85,7 @@ def test_originalNumberOfLanes_is_moved_in_lite_form() -> None:
     record = RoadsRegioTransformer(LITE_PATH).transform(publication)['payload']['situation'][0]['situationRecord'][0]
 
     assert record['locationReference']['supplementaryPositionalDescription']['carriageway'] == [
-        {'carriageway': {'value': 'unspecifiedCarriageway'}, 'originalNumberOfLanes': 3}
+        {'carriageway': 'unspecifiedCarriageway', 'originalNumberOfLanes': 3}
     ]
 
 

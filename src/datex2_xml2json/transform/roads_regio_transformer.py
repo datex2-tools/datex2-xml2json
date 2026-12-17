@@ -70,9 +70,12 @@ class RoadsRegioTransformer(SituationRecordTransformer):
         supplementaryPositionalDescription = location.setdefault('supplementaryPositionalDescription', {})
         carriageways = supplementaryPositionalDescription.get('carriageway') or []
         if not carriageways:
-            # carriageway is mandatory for a DATEXII v3 Carriageway
+            # carriageway is mandatory for a DATEXII v3 Carriageway. Lite JSON keeps enum values as plain strings.
+            carriageway: str | JsonDict = 'unspecifiedCarriageway'
+            if 'type' not in location_reference:
+                carriageway = {'value': carriageway}
             supplementaryPositionalDescription['carriageway'] = [
-                {'carriageway': {'value': 'unspecifiedCarriageway'}, 'originalNumberOfLanes': originalNumberOfLanes}
+                {'carriageway': carriageway, 'originalNumberOfLanes': originalNumberOfLanes}
             ]
         elif len(carriageways) == 1:
             carriageways[0]['originalNumberOfLanes'] = originalNumberOfLanes
