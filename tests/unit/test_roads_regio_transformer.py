@@ -60,10 +60,11 @@ def test_originalNumberOfLanes_is_moved_to_new_unspecified_carriageway(location:
     ]
 
 
-def test_originalNumberOfLanes_is_moved_for_point_location() -> None:
-    record = _transform_v3({'locPointLocation': {}})
+@pytest.mark.parametrize('location_key', ['locPointLocation', 'locLinearLocation'])
+def test_originalNumberOfLanes_is_moved_for_point_and_linear_location(location_key: str) -> None:
+    record = _transform_v3({location_key: {}})
 
-    assert record['locationReference']['locPointLocation']['supplementaryPositionalDescription']['carriageway'] == [
+    assert record['locationReference'][location_key]['supplementaryPositionalDescription']['carriageway'] == [
         {'carriageway': {'value': 'unspecifiedCarriageway'}, 'originalNumberOfLanes': 2}
     ]
 
@@ -100,6 +101,9 @@ def test_originalNumberOfLanes_is_moved_in_lite_form() -> None:
         },
         {'locLocationGroupByList': {'locationContainedInGroup': []}},
         {'type': 'NonOrderedLocationGroupByList'},
+        {'locAreaLocation': {}},
+        {'type': 'Area'},
+        {'locLocationByReference': {}},
         {},
     ],
 )
