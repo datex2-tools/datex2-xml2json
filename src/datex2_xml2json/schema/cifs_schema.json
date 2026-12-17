@@ -1,5 +1,5 @@
 {
-  "$schema": "urn:json-schema:2020-12",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "WAZE CIFS JSON Schema (inofficial)",
   "description": "This JSON schema is an adaptation of https://www.gstatic.com/road-incidents/cifsv2.xsd. This version is intended to reflect XSD version 2023-11-07 by Ido Lackrif. In contrast to the official schema, we allow additionalProperties for source to provide source dataset information. Schedule time ranges regexp is more strict, but explicitly allows 24:00 as endtime (the original schema does not state explicitly, if this is allowed).",
   "$defs": {
