@@ -24,18 +24,26 @@ def _array_property(json_file: Path, content: Any, array_property: str | None) -
     return array_properties[0]
 
 
-def _expand_patterns(patterns: Iterable[str | Path]) -> list[Path]:
+def _expand_patterns(patterns: Iterable[str | Path], exclude: Path) -> list[Path]:
     """
-    Expands glob patterns (supporting ** for recursive matching) to the paths of the matching files. The files
-    matched by each pattern are sorted, the patterns' order is kept. A file matched by several patterns is only
-    returned once, at its first position. Raises FileNotFoundError if a pattern matches no file.
+    Expands glob patterns (supporting ** for recursive matching) to the paths of the matching files. Path objects
+    and strings naming an existing file are taken literally, so file names containing glob metacharacters
+    (e.g. 'region[1].json') are supported. The files matched by each pattern are sorted, the patterns' order is
+    kept. A file matched by several patterns is only returned once, at its first position. The file exclude
+    (compared by resolved path) is never returned. Raises FileNotFoundError if a pattern matches no file.
     """
+    excluded = exclude.resolve()
     files: dict[Path, None] = {}
-    for pattern in map(str, patterns):
-        matches = sorted(match for match in glob.glob(pattern, recursive=True) if Path(match).is_file())
-        if not matches:
-            raise FileNotFoundError(f'No file matches {pattern}')
-        files.update(dict.fromkeys(map(Path, matches)))
+    for pattern in patterns:
+        if isinstance(pattern, Path) or Path(pattern).is_file():
+            if not Path(pattern).is_file():
+                raise FileNotFoundError(f'No such file: {pattern}')
+            matches = [str(pattern)]
+        else:
+            matches = sorted(match for match in glob.glob(pattern, recursive=True) if Path(match).is_file())
+            if not matches:
+                raise FileNotFoundError(f'No file matches {pattern}')
+        files.update(dict.fromkeys(path for path in map(Path, matches) if path.resolve() != excluded))
     return list(files)
 
 
@@ -43,7 +51,8 @@ def merge_json_files(
     input_files: Iterable[str | Path], output_file: str | Path, array_property: str | None = None, indent: int | None = 2
 ) -> int:
     """
-    Merges the JSON files matching the glob patterns input_files (e.g. 'feeds/*.json', '**' matches recursively),
+    Merges the JSON files matching the glob patterns input_files (e.g. 'feeds/*.json', '**' matches recursively;
+    Path objects and existing file names are taken literally; output_file itself is skipped, if matched),
     each containing an object with a top level array property (e.g. incidents of CIFS feeds or features of GeoJSON
     FeatureCollections), into output_file, which contains the concatenated array elements (in the order of
     input_files, files matching the same pattern sorted by path, each file only once) and all other top level
@@ -58,7 +67,7 @@ def merge_json_files(
     has not the expected structure, and FileNotFoundError if a pattern matches no file.
     """
     merged: JsonDict | None = None
-    for input_file in _expand_patterns(input_files):
+    for input_file in _expand_patterns(input_files, exclude=Path(output_file)):
         with open(input_file, encoding='utf-8') as f:
             content = json.load(f)
         file_array_property = _array_property(input_file, content, array_property)
