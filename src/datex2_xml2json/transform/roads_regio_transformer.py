@@ -6,15 +6,10 @@ from .base import SituationRecordTransformer
 
 logger = logging.getLogger(__name__)
 
-# Location group types, which have no supplementaryPositionalDescription, in DATEXII v3 form (wrapping key) ...
-LOCATION_GROUP_KEYS = {'locLocationGroupByList', 'locLocationGroupByReference', 'locItineraryByIndexedLocations', 'locItineraryByReference'}
+# Location types, which have a supplementaryPositionalDescription, in DATEXII v3 form (wrapping key) ...
+SUPPLEMENTARY_POSITIONAL_DESCRIPTION_KEYS = {'locLinearLocation', 'locSingleRoadLinearLocation', 'locPointLocation'}
 # ... and as DATEXII v2 type names, as used in lite JSON
-LOCATION_GROUP_TYPES = {
-    'NonOrderedLocationGroupByList',
-    'NonOrderedLocationGroupByReference',
-    'ItineraryByIndexedLocations',
-    'ItineraryByReference',
-}
+SUPPLEMENTARY_POSITIONAL_DESCRIPTION_TYPES = {'Linear', 'Point'}
 
 
 class RoadsRegioTransformer(SituationRecordTransformer):
@@ -32,19 +27,20 @@ class RoadsRegioTransformer(SituationRecordTransformer):
             situation_record['generalPublicComment'] = comments
 
     @staticmethod
-    def _single_location(location_reference: JsonDict) -> JsonDict | None:
+    def _location_with_supplementary_positional_description(location_reference: JsonDict) -> JsonDict | None:
         """
-        Returns the location of location_reference, if it is a single location (and not a location group), else None.
+        Returns the location of location_reference, if it is of a type that has a supplementaryPositionalDescription
+        (i.e. a linear or point location, but neither an area nor a location group), else None.
         location_reference is either given in DATEXII v3 form, which wraps the location in a single key
         named after its type (e.g. {'locSingleRoadLinearLocation': {...}}), or, for the lite JSON, has the
         location's properties inline and its DATEXII v2 type name in 'type' (e.g. {'type': 'Linear', ...}).
         """
         if 'type' in location_reference:
-            return None if location_reference['type'] in LOCATION_GROUP_TYPES else location_reference
+            return location_reference if location_reference['type'] in SUPPLEMENTARY_POSITIONAL_DESCRIPTION_TYPES else None
         if len(location_reference) != 1:
             return None
         location_type, location = next(iter(location_reference.items()))
-        if location_type in LOCATION_GROUP_KEYS or not isinstance(location, dict):
+        if location_type not in SUPPLEMENTARY_POSITIONAL_DESCRIPTION_KEYS or not isinstance(location, dict):
             return None
         return location
 
@@ -61,10 +57,11 @@ class RoadsRegioTransformer(SituationRecordTransformer):
             return
 
         situation_record_id = situation_record.get('id', situation_record.get('idG'))
-        location = self._single_location(situation_record.get('locationReference') or {})
+        location_reference = situation_record.get('locationReference') or {}
+        location = self._location_with_supplementary_positional_description(location_reference)
         if location is None:
             logger.warning(
-                'Could not move originalNumberOfLanes %s for situation record %s, as it has no single location',
+                'Could not move originalNumberOfLanes %s for situation record %s, as it has no linear or point location',
                 originalNumberOfLanes,
                 situation_record_id,
             )
