@@ -3,7 +3,7 @@
 The changelog lists most feature changes between each release. Search GitHub issues and pull requests for smaller issues.
 
 ## Unreleased
-- fix: `orginalNumberOfLanes` was silently dropped and is now moved to `supplementaryPositionalDescription/carriageway[0]/originalNumberOfLanes`. This also fixes GeoJSON/GeoParquet output, which had `orginalNumberOfLanes` unset for every situation record. Note: No validation/sanitizing is performed for the number of lanes. Some publications report implausible numbers like e.g. `0` or `80`.
+- fix: `originalNumberOfLanes` was silently dropped and is now moved to `supplementaryPositionalDescription/carriageway[0]/originalNumberOfLanes`. This also fixes GeoJSON/GeoParquet output, which had `originalNumberOfLanes` unset for every situation record. Note: No validation/sanitizing is performed for the number of lanes. Some publications report implausible numbers like e.g. `0` or `80`.
 - New output format `cifs_geojson` transforms `CIFS` output into a GeoJSON file. `source.reference` becomes `reference` and the `schedule` property is converted into an OSM OpeningHours string.
 
 ## 0.0.5
