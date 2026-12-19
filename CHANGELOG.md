@@ -3,6 +3,9 @@
 The changelog lists most feature changes between each release. Search GitHub issues and pull requests for smaller issues.
 
 ## Unreleased
+-
+
+## 0.0.6
 - fix: `originalNumberOfLanes` was silently dropped and is now moved to `supplementaryPositionalDescription/carriageway[0]/originalNumberOfLanes`. This also fixes GeoJSON/GeoParquet output, which had `originalNumberOfLanes` unset for every situation record. Note: No validation/sanitizing is performed for the number of lanes. Some publications report implausible numbers like e.g. `0` or `80`.
 - New output format `cifs_geojson` transforms `CIFS` output into a GeoJSON file. `source.reference` becomes `reference` and the `schedule` property is converted into an OSM OpeningHours string.
 - Support for merging of json files via `datex2_xml2json.merge.merge_json_files`
