@@ -115,6 +115,7 @@ SituationRecord | validity/validityStatus           | validityStatus| VARCHAR | 
 SituationRecord | validity/validityTimeSpecification/overallStartTime  | overallStartTime | TIMESTAMP WITH TIME ZONE ||
 SituationRecord | validity/validityTimeSpecification/overallEndTime    | overallEndTime| TIMESTAMP WITH TIME ZONE ||
 SituationRecord | validity/validityTimeSpecification/validPeriods    | validPeriods| JSON-Array | see https://datexbrowserv34.tamtamresearch.com/#/class/ns/Common/pkg/Classes.Validity/cls/OverallPeriod/aggregation/validPeriod|
+SituationRecord | validity/validityTimeSpecification/exceptionPeriods  | exceptionPeriods| JSON-Array | see https://datexbrowserv34.tamtamresearch.com/#/class/ns/Common/pkg/Classes.Validity/cls/OverallPeriod/aggregation/exceptionPeriod|
 SituationRecord | subjects/subjectTypeOfWorks       | subjectTypeOfWorks | VARCHAR |Note: schema allows multiple values, usually only one is declared. For values see https://datexbrowserv34.tamtamresearch.com/#/enumeration/ns/Situation/pkg/Enumerations/enum/SubjectTypeOfWorksEnum |
 SituationRecord | severity                          | severity | VARCHAR ||
 SituationRecord | applicableForTrafficType          | applicableForTrafficType | JSON-Array | see https://datexbrowserv34.tamtamresearch.com/#/enumeration/ns/Situation/pkg/Enumerations/enum/TrafficTypeEnum
