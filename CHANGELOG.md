@@ -7,6 +7,7 @@ The changelog lists most feature changes between each release. Search GitHub iss
 - New output format `cifs_geojson` transforms `CIFS` output into a GeoJSON file. `source.reference` becomes `reference` and the `schedule` property is converted into an OSM OpeningHours string.
 - Support for merging of json files via `datex2_xml2json.merge.merge_json_files`
 - fix: corrected `cifs_schema.json` meta-schema URI to `https://json-schema.org/draft/2020-12/schema`
+- fix: missing `exceptionPeriods` have been added to flat GeoJSON / GeoParquet output
 
 ## 0.0.5
 - geojson/geoparquet: added fields `overallSituationRoadworksName`, `overallSituationValidityStatus`,`overallSituationStartTime`, `overallSituationEndTime` which are extracted from the German MDM Baustellen-Profil-4-00-00 `situationExtension.situationExtended.overallSitation`, if available. Note: these may be null, if the original publication does not provide this extension.
